@@ -33,9 +33,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # oa_sync.plan compares with the base commit
+      - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - run: uv pip install --system -e .  # oa_sync imports sources.openaddresses, which needs duckdb
       # Every enabled job, except when the only change is the OpenAddresses pin (the scheduled sync's PR, or its
       # merge): then only the jobs that read a changed OpenAddresses source (oa_sync.py).
       - id: jobs
@@ -46,7 +48,9 @@ jobs:
             git clone -q --bare --filter=blob:none https://github.com/openaddresses/openaddresses.git /tmp/oa.git
             OA="--oa /tmp/oa.git"
           fi
-          echo "jobs=$(PYTHONPATH=src python -m open_ng911.oa_sync plan --base "$BASE" ${OA:-})" >> "$GITHUB_OUTPUT"
+          # assigned first, so a failing plan fails this step instead of writing an empty matrix
+          jobs=$(python -m open_ng911.oa_sync plan --base "$BASE" ${OA:-})
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.job }}
