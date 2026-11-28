@@ -36,6 +36,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - run: pip install -q -e .  # oa_sync reads source_paths through sources/openaddresses.py (duckdb)
       # Every enabled job, except when the only change is the OpenAddresses pin (the scheduled sync's PR, or its
       # merge): then only the jobs that read a changed OpenAddresses source (oa_sync.py).
       - id: jobs
@@ -46,11 +47,16 @@ jobs:
             git clone -q --bare --filter=blob:none https://github.com/openaddresses/openaddresses.git /tmp/oa.git
             OA="--oa /tmp/oa.git"
           fi
-          echo "jobs=$(PYTHONPATH=src python -m open_ng911.oa_sync plan --base "$BASE" ${OA:-})" >> "$GITHUB_OUTPUT"
+          # a failed plan must fail this step, never hand the build an empty matrix
+          jobs=$(python -m open_ng911.oa_sync plan --base "$BASE" ${OA:-})
+          echo "plan: $jobs"
+          [ "$jobs" != "[]" ] || [ "$(git diff --name-only "$BASE"...HEAD 2>/dev/null)" = "registry/openaddresses.toml" ]
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.job }}
     needs: [test, plan]
+    if: needs.plan.outputs.jobs != '[]'  # a pin bump that touches no job's sources builds nothing
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
