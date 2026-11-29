@@ -48,8 +48,15 @@ def _get_json(url, tries=4):
             time.sleep(wait)
 
 
+_INFO = {}
+
+
 def layer_info(layer_url):
-    return _get_json(f"{layer_url}?f=json")
+    """The layer's metadata, read once per build: fetch() and its callers both need it, and every extra request
+    to a flaky server is another chance to fail (PEI refused the second one, PR #31)."""
+    if layer_url not in _INFO:
+        _INFO[layer_url] = _get_json(f"{layer_url}?f=json")
+    return _INFO[layer_url]
 
 
 def fetch(layer_url, out_path, where="1=1", out_fields="*", workers=4, extra=None, page=None):

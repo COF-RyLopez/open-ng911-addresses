@@ -114,3 +114,28 @@ def test_pei_zones_only_where_they_reach(tmp_path, conn):
     assert read(out, "ca-pe", "1103", "psap_polygon") == []
     assert s["nena_coverage"]["EmsPolygon"]["built"]
     assert "unitpretyp" not in s["nena_coverage"]["SiteStructureAddressPoint"]["fields"], "CLDXF-CA keeps Unit"
+
+
+def test_an_unreachable_service_layer_is_reported_not_fatal(monkeypatch, tmp_path):
+    """PEI's server refused the zone layer (PR #31's ca-pe run): every Source reading it is skipped and named in
+    the summary, and the other layers still load."""
+    from open_ng911 import layers
+
+    def fetch(url, path, **kw):
+        if "down" in url:
+            raise OSError("[Errno 111] Connection refused")
+        open(path, "w").close()
+
+    loaded = []
+    monkeypatch.setattr(layers, "create_tables", lambda c: None)
+    monkeypatch.setattr(layers, "insert_source", lambda c, s, path, has_id: loaded.append(s.key))
+    monkeypatch.setattr(layers.arcgis, "fetch", fetch)
+    monkeypatch.setattr(layers.arcgis, "layer_info", lambda url: {"fields": [{"name": "ID"}]})
+    src = lambda key, layer, url: registry.Source(key=key, agency="a", layer=layer, covers="*",
+                                                   license_status="unknown", id_field="ID", endpoint={"data": url})
+    jur = dataclasses.make_dataclass("J", ["sources"])([src("zones-psap", "psap", "https://down/0"),
+                                                         src("zones-fire", "fire", "https://down/0"),
+                                                         src("markers", "distance_markers", "https://up/1")])
+    unreachable = layers.load_sources(None, None, jur, str(tmp_path))
+    assert sorted(unreachable) == ["zones-fire", "zones-psap"]
+    assert loaded == ["markers"]
