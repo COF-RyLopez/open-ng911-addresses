@@ -21,6 +21,8 @@ Package files, only for layers with features: psap_polygon.parquet, police_polyg
 ems_polygon.parquet, provisioning_polygon.parquet, distance_marker_point.parquet, location_marker_point.parquet, and
 a `nena_layers` manifest section.
 """
+import http.client
+import json
 import os
 
 from . import db, fieldmap, ids, nena, registry
@@ -110,7 +112,7 @@ def load_sources(c, job, jurisdiction, work_dir):
     """Every Source of these layers in the job's registry, from its endpoint (ESRI only, like the others). Sources
     reading the same endpoint (one zone layer feeding PSAP, police, fire and EMS) share one download."""
     create_tables(c)
-    fetched = {}
+    fetched, unreachable = {}, {}
     for s in jurisdiction.sources:
         if s.layer not in TABLE:
             continue
@@ -118,16 +120,27 @@ def load_sources(c, job, jurisdiction, work_dir):
             raise SystemExit(f"{s.key}: protocol {s.endpoint.get('protocol')!r} isn't supported yet (ESRI only)")
         url, where = s.endpoint["data"], s.endpoint.get("where", "1=1")
         key = (url, where, repr(sorted((s.endpoint.get("query") or {}).items())))
+        if key in unreachable:
+            unreachable[s.key] = unreachable[key]
+            continue
         if key not in fetched:
             path = os.path.join(work_dir, f"{s.key}.ndjson")
-            # `page` and `query` (extra query parameters, e.g. maxAllowableOffset) for a layer too heavy to page whole
-            arcgis.fetch(url, path, where=where, extra=s.endpoint.get("query"), page=s.endpoint.get("page"))
-            fetched[key] = (path, {f["name"] for f in arcgis.layer_info(url).get("fields", [])})
+            try:
+                # `page` and `query` (extra query parameters, e.g. maxAllowableOffset) for a layer too heavy to page whole
+                arcgis.fetch(url, path, where=where, extra=s.endpoint.get("query"), page=s.endpoint.get("page"))
+                fetched[key] = (path, {f["name"] for f in arcgis.layer_info(url).get("fields", [])})
+            except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
+                # a service layer (PSAP, police, fire, EMS, markers) never holds the addresses themselves: build the
+                # Packages without it and report it, rather than lose every Package to one server being down
+                print(f"  [WARNING] {s.key}: {s.layer} layer unreachable after retries ({e}); built without it")
+                unreachable[key] = unreachable[s.key] = repr(e)
+                continue
         path, fields = fetched[key]
         has_id = bool(s.id_field) and s.id_field in fields
         if s.id_field and not has_id:
             print(f"  [WARNING] {s.key}: id_field {s.id_field!r} isn't in the layer; UIDs from geometry instead")
         insert_source(c, s, path, has_id)
+    return {k: v for k, v in unreachable.items() if isinstance(k, str)}
 
 
 def build(c, job, jurisdiction, updated):

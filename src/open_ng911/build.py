@@ -277,7 +277,7 @@ def run(job_id, out_dir, work_dir=None, ledger_path=None, loaders=None, registry
     before[roads.RCL] = roads.rcl_before(c, job, updated)
     checked = ranges.check(c)
     print(f"[{job.id}] address points against road ranges: {checked} ({time.monotonic() - t0:.0f} s)")
-    loaders["nena_layers"](c, job, jur, work_dir)
+    unreachable = loaders["nena_layers"](c, job, jur, work_dir) or {}
     layers.build(c, job, jur, updated)
     national = upstream.build(c, job, jur, work_dir, loaders)
 
@@ -319,6 +319,7 @@ def run(job_id, out_dir, work_dir=None, ledger_path=None, loaders=None, registry
                | {"segment_sides_with_derived_range": {k: sum(s["address_ranges"]["segment_sides_with_derived_range"][k]
                                                              for s in summaries) for k in ("left", "right")}},
                "nena_coverage": cov,
+               "layers_unreachable": unreachable,  # service-layer Sources built without (layers.load_sources)
                "nena_required_gaps": required_gaps(cov),
                "native_fields": db.rows(c, "SELECT * FROM native_fields ORDER BY layer, source_key, field"),
                "gate_failures": fails,
