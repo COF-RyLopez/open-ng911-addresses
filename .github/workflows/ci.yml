@@ -50,11 +50,15 @@ jobs:
           fi
           # assigned first, so a failing plan fails this step instead of writing an empty matrix
           jobs=$(python -m open_ng911.oa_sync plan --base "$BASE" ${OA:-})
+          echo "plan: $jobs"
+          # an empty matrix is only right for a pin bump that touches no job; anything else is a broken plan
+          [ "$jobs" != "[]" ] || [ -n "${OA:-}" ] || { echo "::error::plan listed no jobs"; exit 1; }
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.job }}
     needs: [test, plan]
+    if: needs.plan.outputs.jobs != '[]'  # a pin bump that touches no job builds nothing
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:

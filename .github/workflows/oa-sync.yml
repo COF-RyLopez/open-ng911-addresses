@@ -23,7 +23,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: git clone -q --bare --filter=blob:none https://github.com/openaddresses/openaddresses.git /tmp/oa.git
-      - run: PYTHONPATH=src python -m open_ng911.oa_sync bump --oa /tmp/oa.git --summary /tmp/oa-sync.md
+      - run: pip install -q -e .  # oa_sync imports sources.openaddresses, which needs duckdb
+      - run: python -m open_ng911.oa_sync bump --oa /tmp/oa.git --summary /tmp/oa-sync.md
       # The registry's own `oa_entry` blocks OpenAddresses now lists unchanged can be dropped (oa_upstream.py)
       - run: |
           git -C /tmp/oa.git worktree add -q /tmp/oa "$(sed -n 's/^commit = "\(.*\)"/\1/p' registry/openaddresses.toml)"
