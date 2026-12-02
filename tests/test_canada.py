@@ -2,6 +2,7 @@
 domains beside NENA's, and the PEI civic address quirks (house numbers as doubles, route numbers after names)."""
 import json
 import os
+from pathlib import Path
 
 import duckdb
 from pe_fixtures import fixture_loaders
@@ -101,3 +102,41 @@ def test_census_subdivisions(tmp_path, conn):
     statcan.create_municipality(conn, str(p))
     got = conn.execute("SELECT geoid, name, kind, incorporated FROM municipality ORDER BY 1").fetchall()
     assert got == [("1102071", "New London", "FD", False), ("1102075", "Charlottetown", "CY", True)]
+
+
+def test_statcan_boundaries_read_cache_first(tmp_path, monkeypatch):
+    """The 2021 census boundaries are frozen: a live read fills OPEN_NG911_CACHE, and the next build reads the
+    copy without calling StatCan (whose service 504'd for a whole build on 2026-12-01)."""
+    calls = []
+
+    def fake_fetch(layer_url, out_path, **kw):
+        calls.append(layer_url)
+        with open(out_path, "w") as f:
+            f.write('{"p": {"CDUID": "1102"}, "g": "{}"}\n')
+        return 1, 1
+
+    monkeypatch.setattr(statcan.arcgis, "fetch", fake_fetch)
+    monkeypatch.setenv("OPEN_NG911_CACHE", str(tmp_path / "cache"))
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = statcan._fetch(statcan.CENSUS_DIVISIONS, "statcan_cd", "11", "CDUID", str(tmp_path / "a"))
+    assert calls == [statcan.CENSUS_DIVISIONS]
+    assert (tmp_path / "cache" / "statcan" / statcan.VINTAGE / "statcan_cd_11.ndjson").exists()
+
+    def down(*a, **kw):
+        raise OSError("HTTP Error 504: Gateway Time-out")
+
+    monkeypatch.setattr(statcan.arcgis, "fetch", down)
+    second = statcan._fetch(statcan.CENSUS_DIVISIONS, "statcan_cd", "11", "CDUID", str(tmp_path / "b"))
+    assert Path(second).read_text() == Path(first).read_text()
+
+
+def test_statcan_incomplete_read_is_not_cached(tmp_path, monkeypatch):
+    def partial(layer_url, out_path, **kw):
+        Path(out_path).touch()
+        return 0, 3
+
+    monkeypatch.setattr(statcan.arcgis, "fetch", partial)
+    monkeypatch.setenv("OPEN_NG911_CACHE", str(tmp_path / "cache"))
+    statcan._fetch(statcan.CENSUS_SUBDIVISIONS, "statcan_csd", "11", "CSDUID", str(tmp_path))
+    assert not (tmp_path / "cache").exists()
