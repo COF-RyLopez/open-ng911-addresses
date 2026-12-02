@@ -11,10 +11,8 @@ The service stores Statistics Canada Lambert (EPSG:3347); arcgis.fetch asks for 
 
 The 2021 boundaries are frozen until StatCan publishes the 2026 ones, so they are read cache-first: with
 OPEN_NG911_CACHE set (CI restores it with actions/cache), a copy from an earlier build is used without touching
-StatCan, whose service can be down for hours: on 2026-12-01/02 its layer metadata answered but every query hung
-until a 504 (CI runs 46584529535, 46806580760). Without a cached copy, a failed service read falls back to the
-same layer's published shapefile (www12.statcan.gc.ca boundary files, the national file filtered to the
-province). Either live read fills the cache. Bump VINTAGE (and the CI cache key) for a new census.
+StatCan, whose service can be down for hours (HTTP 504 on 2026-12-01, CI run 46584529535). A live fetch fills
+the cache. Bump VINTAGE (and the CI cache key) for a new census.
 """
 import os
 import shutil
@@ -25,9 +23,6 @@ VINTAGE = "2021"
 SERVICE = "https://geo.statcan.gc.ca/geo_wa/rest/services/2021/Digital_boundary_files/MapServer"
 CENSUS_DIVISIONS = f"{SERVICE}/4"     # lcd_000a21s_e: CDUID, CDNAME, CDTYPE, PRUID
 CENSUS_SUBDIVISIONS = f"{SERVICE}/9"  # lcsd000a21s_e: CSDUID, CSDNAME, CSDTYPE, PRUID
-# The same layers as published files (digital boundary, shapefile, EPSG:3347), when the service can't be read
-FILES = "https://www12.statcan.gc.ca/census-recensement/2021/geo/sip-pis/boundary-limites/files-fichiers"
-FILE_NAMES = {CENSUS_DIVISIONS: "lcd_000a21a_e", CENSUS_SUBDIVISIONS: "lcsd000a21a_e"}
 
 # Census subdivision types (StatCan, Census of Population 2021, "CSD type"). False: not a local government,
 # so its addresses get A3 = 'Unincorporated' (unorganized areas, reserves, settlements, PEI fire districts).
@@ -55,34 +50,9 @@ CSD_TYPES = {
 }
 
 
-def _from_file(c, layer_url, fips, out_fields, path, work_dir):
-    """The province's features from the layer's published shapefile, in arcgis.fetch's NDJSON format, simplified
-    as the service read is (maxAllowableOffset 0.00001). Returns the features written."""
-    name = FILE_NAMES[layer_url]
-    zip_path = os.path.join(work_dir, f"{name}.zip")
-    if not os.path.isfile(zip_path):
-        print(f"  [statcan] service unreadable; downloading {FILES}/{name}.zip")
-        data = arcgis.get(f"{FILES}/{name}.zip", timeout=600)
-        with open(zip_path, "wb") as f:
-            f.write(data)
-    fields = [f.strip() for f in out_fields.split(",")]
-    props = ", ".join(f"'{f}': {f}" for f in fields)
-    c.execute(f"""COPY (
-        SELECT {{{props}}}::JSON AS p,
-               ST_AsGeoJSON(ST_SimplifyPreserveTopology(
-                   ST_Transform(geom, 'EPSG:3347', 'EPSG:4326', always_xy := true), 0.00001)) AS g
-        FROM ST_Read('/vsizip/{zip_path}/{name}.shp') WHERE PRUID = '{fips}'
-    ) TO '{path}' (FORMAT json)""")
-    with open(path) as f:
-        n = sum(1 for _ in f)
-    print(f"  [statcan] {n:,} features from {name}.zip")
-    return n
-
-
-def _fetch(layer_url, name, fips, out_fields, work_dir, c=None):
+def _fetch(layer_url, name, fips, out_fields, work_dir):
     """The province's features of one boundary layer as NDJSON in work_dir: from OPEN_NG911_CACHE when an earlier
-    build saved them, else from StatCan's service, else (given a DuckDB connection) from the layer's published
-    shapefile. A complete live read is saved to the cache."""
+    build saved them, else from StatCan's service (and then saved there)."""
     path = os.path.join(work_dir, f"{name}_{fips}.ndjson")
     cache_dir = os.environ.get("OPEN_NG911_CACHE")
     cached = os.path.join(cache_dir, "statcan", VINTAGE, f"{name}_{fips}.ndjson") if cache_dir else None
@@ -92,14 +62,8 @@ def _fetch(layer_url, name, fips, out_fields, work_dir, c=None):
             n = sum(1 for _ in f)
         print(f"  [statcan] {n:,} features from the {VINTAGE} cache ({cached}), not {layer_url}")
         return path
-    try:
-        n, total = arcgis.fetch(layer_url, path, where=f"PRUID='{fips}'", out_fields=out_fields,
-                                extra={"maxAllowableOffset": "0.00001"})
-    except Exception as e:
-        if c is None:
-            raise
-        print(f"  [statcan] {layer_url} failed ({e}); reading the published file instead")
-        n = total = _from_file(c, layer_url, fips, out_fields, path, work_dir)
+    n, total = arcgis.fetch(layer_url, path, where=f"PRUID='{fips}'", out_fields=out_fields,
+                            extra={"maxAllowableOffset": "0.00001"})
     if cached and n and n == total:  # only a complete read is worth keeping
         os.makedirs(os.path.dirname(cached), exist_ok=True)
         shutil.copyfile(path, cached)
@@ -108,7 +72,7 @@ def _fetch(layer_url, name, fips, out_fields, work_dir, c=None):
 
 def load_package_area(c, job, work_dir):
     """package_area(geoid, name, geom): the province's census divisions, geoid = CDUID."""
-    path = _fetch(CENSUS_DIVISIONS, "statcan_cd", job.fips, "CDUID,CDNAME,CDTYPE", work_dir, c)
+    path = _fetch(CENSUS_DIVISIONS, "statcan_cd", job.fips, "CDUID,CDNAME,CDTYPE", work_dir)
     c.execute(f"""CREATE OR REPLACE TABLE package_area AS
         SELECT p->>'CDUID' AS geoid, p->>'CDNAME' AS name,  -- 'Queens' (CTY), 'Halifax' (CTY), 'Ottawa' (CDR)
                ST_MakeValid(ST_GeomFromGeoJSON(g)) AS geom
@@ -127,5 +91,5 @@ def create_municipality(c, path):
 
 def load_municipality(c, job, work_dir):
     """The province's census subdivisions (each CSD is a municipality in CLDXF-CA's A3)."""
-    path = _fetch(CENSUS_SUBDIVISIONS, "statcan_csd", job.fips, "CSDUID,CSDNAME,CSDTYPE", work_dir, c)
+    path = _fetch(CENSUS_SUBDIVISIONS, "statcan_csd", job.fips, "CSDUID,CSDNAME,CSDTYPE", work_dir)
     create_municipality(c, path)
