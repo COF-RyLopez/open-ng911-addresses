@@ -104,8 +104,21 @@ def test_census_subdivisions(tmp_path, conn):
     assert got == [("1102071", "New London", "FD", False), ("1102075", "Charlottetown", "CY", True)]
 
 
+def test_census_divisions_are_unions_of_their_subdivisions(tmp_path, conn):
+    """StatCan's 2025 file has no CD layer: each Package area is the union of the CSDs carrying its CDUID."""
+    p = tmp_path / "csd.ndjson"
+    left = '{\\"type\\": \\"Polygon\\", \\"coordinates\\": [[[0,0],[1,0],[1,1],[0,1],[0,0]]]}'
+    right = '{\\"type\\": \\"Polygon\\", \\"coordinates\\": [[[1,0],[2,0],[2,1],[1,1],[1,0]]]}'
+    p.write_text(f'{{"p": {{"CSDUID": "1102075", "CDUID": "1102", "CDNAME": "Queens"}}, "g": "{left}"}}\n'
+                 f'{{"p": {{"CSDUID": "1102071", "CDUID": "1102", "CDNAME": "Queens"}}, "g": "{right}"}}\n'
+                 f'{{"p": {{"CSDUID": "1103025", "CDUID": "1103", "CDNAME": "Prince"}}, "g": "{left}"}}\n')
+    statcan.create_package_area(conn, str(p))
+    got = conn.execute("SELECT geoid, name, round(ST_Area(geom), 6) FROM package_area ORDER BY 1").fetchall()
+    assert got == [("1102", "Queens", 2.0), ("1103", "Prince", 1.0)]
+
+
 def test_statcan_boundaries_read_cache_first(tmp_path, monkeypatch):
-    """The 2021 census boundaries are frozen: a live read fills OPEN_NG911_CACHE, and the next build reads the
+    """A published boundary vintage doesn't change: a live read fills OPEN_NG911_CACHE, and the next build reads the
     copy without calling StatCan (whose service 504'd for a whole build on 2026-12-01)."""
     calls = []
 
@@ -119,15 +132,15 @@ def test_statcan_boundaries_read_cache_first(tmp_path, monkeypatch):
     monkeypatch.setenv("OPEN_NG911_CACHE", str(tmp_path / "cache"))
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    first = statcan._fetch(statcan.CENSUS_DIVISIONS, "statcan_cd", "11", "CDUID", str(tmp_path / "a"))
-    assert calls == [statcan.CENSUS_DIVISIONS]
+    first = statcan._fetch(statcan.CENSUS_SUBDIVISIONS, "statcan_cd", "11", "CDUID", str(tmp_path / "a"))
+    assert calls == [statcan.CENSUS_SUBDIVISIONS]
     assert (tmp_path / "cache" / "statcan" / statcan.VINTAGE / "statcan_cd_11.ndjson").exists()
 
     def down(*a, **kw):
         raise OSError("HTTP Error 504: Gateway Time-out")
 
     monkeypatch.setattr(statcan.arcgis, "fetch", down)
-    second = statcan._fetch(statcan.CENSUS_DIVISIONS, "statcan_cd", "11", "CDUID", str(tmp_path / "b"))
+    second = statcan._fetch(statcan.CENSUS_SUBDIVISIONS, "statcan_cd", "11", "CDUID", str(tmp_path / "b"))
     assert Path(second).read_text() == Path(first).read_text()
 
 
