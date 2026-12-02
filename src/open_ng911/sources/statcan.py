@@ -1,6 +1,7 @@
 """
 Package areas and municipalities for a Canadian job, from Statistics Canada's 2025 Census Subdivision Boundary
-File (digital, Statistics Canada Open Licence), read from StatCan's own ArcGIS service (ADR 0006). The digital
+File (digital, Statistics Canada Open Licence), read from StatCan's own ArcGIS service (ADR 0006), as listed on
+StatCan's Spatial Information Products page (https://www12.statcan.gc.ca/census-recensement/2021/geo/sip-pis/index-eng.cfm). The digital
 file, not the cartographic one: it runs out into the water rather than stopping at the shoreline, so a civic
 address on a wharf or a small island still falls inside its census division.
 
