@@ -1,28 +1,33 @@
 """
-Package areas and municipalities for a Canadian job, from Statistics Canada's 2021 Census digital boundary files
-(Statistics Canada Open Licence), read from StatCan's own ArcGIS service (ADR 0006). The digital files, not the
-cartographic ones: they run out into the water rather than stopping at the shoreline, so a civic address on a
-wharf or a small island still falls inside its census division.
+Package areas and municipalities for a Canadian job, from Statistics Canada's 2025 Census Subdivision Boundary
+File (digital, Statistics Canada Open Licence), read from StatCan's own ArcGIS service (ADR 0006), as listed on
+StatCan's Spatial Information Products page (https://www12.statcan.gc.ca/census-recensement/2021/geo/sip-pis/index-eng.cfm). The digital
+file, not the cartographic one: it runs out into the water rather than stopping at the shoreline, so a civic
+address on a wharf or a small island still falls inside its census division.
 
-    package_area   one row per census division (CDUID, e.g. '1102' Queens): the Package
+    package_area   one row per census division (CDUID, e.g. '1102' Queens): the Package, the union of its CSDs
     municipality   one row per census subdivision (CSDUID, e.g. '1102075' Charlottetown): the A3 unit
+
+One layer gives both: every CSD carries its CDUID/CDNAME, and StatCan publishes no 2025 census division layer.
+Until 2026-12 this read the 2021 Digital_boundary_files service (layers 4 and 9), whose queries hung to a 504 for
+more than a day (CI runs 46584529535, 46816857015) while the 2025 service answered. 2025 vs 2021 for PEI: the
+same 3 CDs; 96 CSDs instead of 98 (municipal changes since 2021).
 
 The service stores Statistics Canada Lambert (EPSG:3347); arcgis.fetch asks for WGS84.
 
-The 2021 boundaries are frozen until StatCan publishes the 2026 ones, so they are read cache-first: with
-OPEN_NG911_CACHE set (CI restores it with actions/cache), a copy from an earlier build is used without touching
-StatCan, whose service can be down for hours (HTTP 504 on 2026-12-01, CI run 46584529535). A live fetch fills
-the cache. Bump VINTAGE (and the CI cache key) for a new census.
+A vintage doesn't change once published, so it is read cache-first: with OPEN_NG911_CACHE set (CI restores it
+with actions/cache), a copy from an earlier build is used without touching StatCan. A complete live read fills
+the cache. Bump VINTAGE, the layer and the CI cache key together for a new file.
 """
 import os
 import shutil
 
 from . import arcgis
 
-VINTAGE = "2021"
-SERVICE = "https://geo.statcan.gc.ca/geo_wa/rest/services/2021/Digital_boundary_files/MapServer"
-CENSUS_DIVISIONS = f"{SERVICE}/4"     # lcd_000a21s_e: CDUID, CDNAME, CDTYPE, PRUID
-CENSUS_SUBDIVISIONS = f"{SERVICE}/9"  # lcsd000a21s_e: CSDUID, CSDNAME, CSDTYPE, PRUID
+VINTAGE = "2025"
+# lcsd000a25s_e: CSDUID, CSDNAME, CSDTYPE, CDUID, CDNAME, CDTYPE, PRUID
+CENSUS_SUBDIVISIONS = "https://geo.statcan.gc.ca/geo_wa/rest/services/2025/lcsd000a25s_e/MapServer/0"
+CSD_FIELDS = "CSDUID,CSDNAME,CSDTYPE,CDUID,CDNAME,CDTYPE"
 
 # Census subdivision types (StatCan, Census of Population 2021, "CSD type"). False: not a local government,
 # so its addresses get A3 = 'Unincorporated' (unorganized areas, reserves, settlements, PEI fire districts).
@@ -54,6 +59,8 @@ def _fetch(layer_url, name, fips, out_fields, work_dir):
     """The province's features of one boundary layer as NDJSON in work_dir: from OPEN_NG911_CACHE when an earlier
     build saved them, else from StatCan's service (and then saved there)."""
     path = os.path.join(work_dir, f"{name}_{fips}.ndjson")
+    if os.path.isfile(path) and os.path.getsize(path) > 0:  # read earlier in this build
+        return path
     cache_dir = os.environ.get("OPEN_NG911_CACHE")
     cached = os.path.join(cache_dir, "statcan", VINTAGE, f"{name}_{fips}.ndjson") if cache_dir else None
     if cached and os.path.isfile(cached) and os.path.getsize(cached) > 0:
@@ -72,11 +79,18 @@ def _fetch(layer_url, name, fips, out_fields, work_dir):
 
 def load_package_area(c, job, work_dir):
     """package_area(geoid, name, geom): the province's census divisions, geoid = CDUID."""
-    path = _fetch(CENSUS_DIVISIONS, "statcan_cd", job.fips, "CDUID,CDNAME,CDTYPE", work_dir)
+    path = _fetch(CENSUS_SUBDIVISIONS, f"statcan_csd{VINTAGE}", job.fips, CSD_FIELDS, work_dir)
+    create_package_area(c, path)
+
+
+def create_package_area(c, path):
+    """package_area(geoid, name, geom): the census divisions, each the union of its CSDs, from an NDJSON of CSD
+    features (arcgis.fetch's format)."""
     c.execute(f"""CREATE OR REPLACE TABLE package_area AS
-        SELECT p->>'CDUID' AS geoid, p->>'CDNAME' AS name,  -- 'Queens' (CTY), 'Halifax' (CTY), 'Ottawa' (CDR)
-               ST_MakeValid(ST_GeomFromGeoJSON(g)) AS geom
-        FROM read_json('{path}', columns = {{p: 'JSON', g: 'VARCHAR'}})""")
+        SELECT p->>'CDUID' AS geoid, any_value(p->>'CDNAME') AS name,  -- 'Queens' (CTY), 'Ottawa' (CDR)
+               ST_MakeValid(ST_Union_Agg(ST_MakeValid(ST_GeomFromGeoJSON(g)))) AS geom
+        FROM read_json('{path}', columns = {{p: 'JSON', g: 'VARCHAR'}})
+        GROUP BY 1""")
 
 
 def create_municipality(c, path):
@@ -91,5 +105,5 @@ def create_municipality(c, path):
 
 def load_municipality(c, job, work_dir):
     """The province's census subdivisions (each CSD is a municipality in CLDXF-CA's A3)."""
-    path = _fetch(CENSUS_SUBDIVISIONS, "statcan_csd", job.fips, "CSDUID,CSDNAME,CSDTYPE", work_dir)
+    path = _fetch(CENSUS_SUBDIVISIONS, f"statcan_csd{VINTAGE}", job.fips, CSD_FIELDS, work_dir)
     create_municipality(c, path)

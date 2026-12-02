@@ -72,13 +72,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv pip install --system -e ".[export]"
-      # Frozen census boundaries (StatCan 2021) kept between builds, so a StatCan outage can't fail the build
+      # Published census boundaries (StatCan 2025 CSDs) kept between builds, so a StatCan outage can't fail the build
       # (sources/statcan.py). Bump the key with statcan.VINTAGE.
       - id: cache
         uses: actions/cache/restore@v4
         with:
           path: data/cache
-          key: boundaries-statcan-2021-${{ matrix.job }}
+          key: boundaries-statcan-2025-${{ matrix.job }}
       # Overture release: latest from STAC/S3 unless OVERTURE_RELEASE is set (overture_release.py)
       - id: build
         env:
@@ -88,7 +88,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: data/cache
-          key: boundaries-statcan-2021-${{ matrix.job }}
+          key: boundaries-statcan-2025-${{ matrix.job }}
       # Live checks of the outside sources no enabled job reaches yet (TIGER ADDRFEAT, the road fallback)
       - run: uv pip install --system pytest && pytest -q -m live
       # The Portolan catalog over this job's Packages (catalog.py): only open-licensed, opted-in Packages carry
