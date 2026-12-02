@@ -72,8 +72,23 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv pip install --system -e ".[export]"
+      # Frozen census boundaries (StatCan 2021) kept between builds, so a StatCan outage can't fail the build
+      # (sources/statcan.py). Bump the key with statcan.VINTAGE.
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/cache
+          key: boundaries-statcan-2021-${{ matrix.job }}
       # Overture release: latest from STAC/S3 unless OVERTURE_RELEASE is set (overture_release.py)
-      - run: python -m open_ng911.build --job ${{ matrix.job }} --out data/output
+      - id: build
+        env:
+          OPEN_NG911_CACHE: data/cache
+        run: python -m open_ng911.build --job ${{ matrix.job }} --out data/output
+      - if: steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && hashFiles('data/cache/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/cache
+          key: boundaries-statcan-2021-${{ matrix.job }}
       # Live checks of the outside sources no enabled job reaches yet (TIGER ADDRFEAT, the road fallback)
       - run: uv pip install --system pytest && pytest -q -m live
       # The Portolan catalog over this job's Packages (catalog.py): only open-licensed, opted-in Packages carry
@@ -87,8 +102,13 @@ jobs:
         run: python -m open_ng911.export data/output/release=*/${{ matrix.job }} data/output/${{ matrix.job }}.gpkg
       # Why the duplicate and road-range checks fail, against the Source's own fields (scenarios.py): one line, last
       # in the log, so it can be read without the artifact
-      - if: always()
+      - if: always() && steps.build.outcome == 'success'
         run: python -m open_ng911.scenarios data/output/release=*/${{ matrix.job }}/job.json
+      # One clear line when the build itself failed, instead of the later steps failing on files it never wrote
+      - if: failure() && steps.build.outcome == 'failure'
+        run: |
+          echo "::error title=Build ${{ matrix.job }} failed::The build step failed before writing job.json (most often a source outage: see its last [arcgis] lines). Catalog, export and scenarios were skipped."
+          exit 1
       # Only the summaries are uploaded. Package data carries sources whose license is still "unknown" and
       # isn't handed out until an authority opts in (ADR 0003), so it never goes into a public artifact.
       - if: always()

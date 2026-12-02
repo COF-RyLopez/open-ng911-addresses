@@ -33,7 +33,9 @@ def get(url, timeout=180, tries=4, missing_ok=False):
         time.sleep(5 * 2 ** i)
 
 
-def _get_json(url, tries=4):
+def _get_json(url, tries=6):
+    """Six tries, 5 to 80 s apart (about 2.5 min of waiting): a gateway that 504s for a minute or two shouldn't
+    fail the build (StatCan, 2026-12-01)."""
     for i in range(tries):
         try:
             d = json.loads(get(url, tries=1))

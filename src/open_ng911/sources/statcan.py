@@ -8,11 +8,18 @@ wharf or a small island still falls inside its census division.
     municipality   one row per census subdivision (CSDUID, e.g. '1102075' Charlottetown): the A3 unit
 
 The service stores Statistics Canada Lambert (EPSG:3347); arcgis.fetch asks for WGS84.
+
+The 2021 boundaries are frozen until StatCan publishes the 2026 ones, so they are read cache-first: with
+OPEN_NG911_CACHE set (CI restores it with actions/cache), a copy from an earlier build is used without touching
+StatCan, whose service can be down for hours (HTTP 504 on 2026-12-01, CI run 46584529535). A live fetch fills
+the cache. Bump VINTAGE (and the CI cache key) for a new census.
 """
 import os
+import shutil
 
 from . import arcgis
 
+VINTAGE = "2021"
 SERVICE = "https://geo.statcan.gc.ca/geo_wa/rest/services/2021/Digital_boundary_files/MapServer"
 CENSUS_DIVISIONS = f"{SERVICE}/4"     # lcd_000a21s_e: CDUID, CDNAME, CDTYPE, PRUID
 CENSUS_SUBDIVISIONS = f"{SERVICE}/9"  # lcsd000a21s_e: CSDUID, CSDNAME, CSDTYPE, PRUID
@@ -43,11 +50,29 @@ CSD_TYPES = {
 }
 
 
+def _fetch(layer_url, name, fips, out_fields, work_dir):
+    """The province's features of one boundary layer as NDJSON in work_dir: from OPEN_NG911_CACHE when an earlier
+    build saved them, else from StatCan's service (and then saved there)."""
+    path = os.path.join(work_dir, f"{name}_{fips}.ndjson")
+    cache_dir = os.environ.get("OPEN_NG911_CACHE")
+    cached = os.path.join(cache_dir, "statcan", VINTAGE, f"{name}_{fips}.ndjson") if cache_dir else None
+    if cached and os.path.isfile(cached) and os.path.getsize(cached) > 0:
+        shutil.copyfile(cached, path)
+        with open(path) as f:
+            n = sum(1 for _ in f)
+        print(f"  [statcan] {n:,} features from the {VINTAGE} cache ({cached}), not {layer_url}")
+        return path
+    n, total = arcgis.fetch(layer_url, path, where=f"PRUID='{fips}'", out_fields=out_fields,
+                            extra={"maxAllowableOffset": "0.00001"})
+    if cached and n and n == total:  # only a complete read is worth keeping
+        os.makedirs(os.path.dirname(cached), exist_ok=True)
+        shutil.copyfile(path, cached)
+    return path
+
+
 def load_package_area(c, job, work_dir):
     """package_area(geoid, name, geom): the province's census divisions, geoid = CDUID."""
-    path = os.path.join(work_dir, f"statcan_cd_{job.fips}.ndjson")
-    arcgis.fetch(CENSUS_DIVISIONS, path, where=f"PRUID='{job.fips}'", out_fields="CDUID,CDNAME,CDTYPE",
-                 extra={"maxAllowableOffset": "0.00001"})
+    path = _fetch(CENSUS_DIVISIONS, "statcan_cd", job.fips, "CDUID,CDNAME,CDTYPE", work_dir)
     c.execute(f"""CREATE OR REPLACE TABLE package_area AS
         SELECT p->>'CDUID' AS geoid, p->>'CDNAME' AS name,  -- 'Queens' (CTY), 'Halifax' (CTY), 'Ottawa' (CDR)
                ST_MakeValid(ST_GeomFromGeoJSON(g)) AS geom
@@ -66,7 +91,5 @@ def create_municipality(c, path):
 
 def load_municipality(c, job, work_dir):
     """The province's census subdivisions (each CSD is a municipality in CLDXF-CA's A3)."""
-    path = os.path.join(work_dir, f"statcan_csd_{job.fips}.ndjson")
-    arcgis.fetch(CENSUS_SUBDIVISIONS, path, where=f"PRUID='{job.fips}'", out_fields="CSDUID,CSDNAME,CSDTYPE",
-                 extra={"maxAllowableOffset": "0.00001"})
+    path = _fetch(CENSUS_SUBDIVISIONS, "statcan_csd", job.fips, "CSDUID,CSDNAME,CSDTYPE", work_dir)
     create_municipality(c, path)
