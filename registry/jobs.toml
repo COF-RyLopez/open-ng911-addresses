@@ -217,7 +217,7 @@ country = "US"
 code = "MT"
 fips = "30"
 name = "Montana"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-ne"
@@ -257,7 +257,7 @@ country = "US"
 code = "NM"
 fips = "35"
 name = "New Mexico"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-ny"

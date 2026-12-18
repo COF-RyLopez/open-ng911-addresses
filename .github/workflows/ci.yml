@@ -83,6 +83,9 @@ jobs:
       - id: build
         env:
           OPEN_NG911_CACHE: data/cache
+          # OpenAddresses discovery lists the registry through the GitHub API: unauthenticated, parallel jobs on shared
+          # runners hit its 60-an-hour limit (openaddresses.tree)
+          GITHUB_TOKEN: ${{ github.token }}
         run: python -m open_ng911.build --job ${{ matrix.job }} --out data/output
       - if: steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && hashFiles('data/cache/**') != ''
         uses: actions/cache/save@v4

@@ -3,7 +3,7 @@
 Open-data NENA NG9-1-1 address datasets for the 911 authorities of the US and Canada, built mostly from each
 area's own government sources and handed back NENA-ready to the agencies that opt in.
 
-**Status: Phase 1 scaffold.** Four pilot states (Vermont, Maine, Utah, North Dakota), ten more states built from OpenAddresses discovery (Arkansas, Idaho, Kansas, Montana, Nebraska, New Hampshire, New Mexico, Rhode Island, West Virginia, Wyoming) and Prince Edward Island run end to end in CI; 17 more states have a scaffold registry file waiting to be turned on. The plan behind it, with its 25 settled
+**Status: Phase 1 scaffold.** Four pilot states (Vermont, Maine, Utah, North Dakota), eight more states built from OpenAddresses discovery (Arkansas, Idaho, Kansas, Nebraska, New Hampshire, Rhode Island, West Virginia, Wyoming) and Prince Edward Island run end to end in CI; 19 more states have a scaffold registry file waiting to be turned on, 13 of them only once address sources that are file downloads (not ArcGIS services) can be read. The plan behind it, with its 25 settled
 decisions, is the "NG911 Address Pipeline: US + Canada Infrastructure Plan"; the terms are in
 [GLOSSARY.md](GLOSSARY.md) and the decisions in [docs/adr](docs/adr). The California prototype is
 [ng911-pipeline](https://github.com/COF-RyLopez/ng911-pipeline).
