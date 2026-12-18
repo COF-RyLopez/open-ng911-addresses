@@ -409,7 +409,7 @@ country = "US"
 code = "WY"
 fips = "56"
 name = "Wyoming"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-pr"

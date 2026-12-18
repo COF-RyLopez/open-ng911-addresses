@@ -309,7 +309,9 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
             CASE WHEN ST_GeometryType(geom) <> 'POINT' THEN 'not_point'
                  WHEN street IS NULL THEN 'no_street'
                  WHEN site_type IN ({excluded}) THEN 'excluded_site_type' END AS drop_reason,
-            concat_ws('|', number, upper(street), upper(unit), round(ST_X(geom), 6), round(ST_Y(geom), 6)) AS addr_key
+            -- ST_X/ST_Y only on points: a polygon is dropped above, and must not stop the build (Wyoming's parcels)
+            CASE WHEN ST_GeometryType(geom) = 'POINT' THEN
+                concat_ws('|', number, upper(street), upper(unit), round(ST_X(geom), 6), round(ST_Y(geom), 6)) END AS addr_key
         FROM agency_raw""")
     c.execute(f"""CREATE OR REPLACE TABLE agency_addr AS
         WITH k AS (
