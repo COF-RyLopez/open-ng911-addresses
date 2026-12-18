@@ -3,7 +3,7 @@
 Open-data NENA NG9-1-1 address datasets for the 911 authorities of the US and Canada, built mostly from each
 area's own government sources and handed back NENA-ready to the agencies that opt in.
 
-**Status: Phase 1 scaffold.** Four pilot states (Vermont, Maine, Utah, North Dakota) and Prince Edward Island run end to end in CI. The plan behind it, with its 25 settled
+**Status: Phase 1 scaffold.** Four pilot states (Vermont, Maine, Utah, North Dakota), ten more states built from OpenAddresses discovery (Arkansas, Idaho, Kansas, Montana, Nebraska, New Hampshire, New Mexico, Rhode Island, West Virginia, Wyoming) and Prince Edward Island run end to end in CI; 17 more states have a scaffold registry file waiting to be turned on. The plan behind it, with its 25 settled
 decisions, is the "NG911 Address Pipeline: US + Canada Infrastructure Plan"; the terms are in
 [GLOSSARY.md](GLOSSARY.md) and the decisions in [docs/adr](docs/adr). The California prototype is
 [ng911-pipeline](https://github.com/COF-RyLopez/ng911-pipeline).
@@ -123,7 +123,11 @@ candidates.
 
 ## Adding a state or province
 
-1. Write `registry/<country>/<code>.toml`: its 911 authorities and Source agencies (see `registry/us/vt.toml`).
+1. Write `registry/<country>/<code>.toml`. The smallest one that builds is a scaffold (see `registry/us/ri.toml`):
+   `job`, `packages` and `discover = ["addresses"]`, which takes the state's address Sources from OpenAddresses
+   (the statewide source, else every county and city one) with their licence and ID field. First check that the
+   OpenAddresses endpoint still answers: a dead one fails the job. Add the 911 authorities and the Sources' own
+   NENA field maps and checked licences as they are confirmed (see `registry/us/vt.toml`).
 2. Set `enabled = true` for the job in `registry/jobs.toml`. CI builds every enabled job in a matrix.
 
 ## What's next (Phase 1)

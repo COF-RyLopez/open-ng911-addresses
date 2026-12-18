@@ -1,0 +1,8 @@
+# Jurisdiction registry: West Virginia (job us-wv)
+#
+# Scaffold: address Sources come from OpenAddresses discovery (the statewide source, else county and city ones).
+# Add the 911 authority, the Sources' own NENA field maps and their checked licenses as they are confirmed.
+
+job = "us-wv"
+packages = "county"
+discover = ["addresses"]
