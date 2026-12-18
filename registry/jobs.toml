@@ -225,7 +225,7 @@ country = "US"
 code = "NE"
 fips = "31"
 name = "Nebraska"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-nv"
