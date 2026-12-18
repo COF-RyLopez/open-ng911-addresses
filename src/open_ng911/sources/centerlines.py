@@ -21,6 +21,7 @@ data_url): one row per source read, for the manifests.
 """
 import datetime
 import os
+import time
 import zipfile
 
 from .. import db, fieldmap, ids, registry
@@ -171,13 +172,27 @@ def insert_tiger(c, shp, vintage, into="road_seg"):
         WHERE {mtfcc} LIKE 'S%'""")
 
 
-def _download(url, path, tries=4):
-    data = arcgis.get(url, tries=tries, missing_ok=True)
-    if data is None:
-        return False
-    with open(path, "wb") as f:
-        f.write(data)
-    return True
+class Rejected(OSError):
+    """census.gov answered with its firewall's "Request Rejected" page, not the file."""
+
+
+def _download(url, path, tries=3):
+    """True once saved, False when the file doesn't exist (404). census.gov's firewall answers some zips with an HTML
+    "Request Rejected" page and HTTP 200: now and then under load, and for some files every time (2026 ADDRFEAT for
+    Washington County, Idaho, 16053, on 2026-12-18). That is retried, then raises Rejected, rather than being saved
+    as the zip or taken for a missing year."""
+    for i in range(tries):
+        data = arcgis.get(url, tries=tries, missing_ok=True)
+        if data is None:
+            return False
+        if not path.endswith(".zip") or data[:2] == b"PK":
+            with open(path, "wb") as f:
+                f.write(data)
+            return True
+        if i < tries - 1:
+            print(f"  [tiger] {url} answered with a page, not a zip ({data[:60]!r}); retrying in {10 * 2 ** i}s")
+            time.sleep(10 * 2 ** i)
+    raise Rejected(f"census.gov rejected {url} {tries} times (HTML instead of the zip)")
 
 
 def tiger_vintages(today=None):
@@ -189,20 +204,40 @@ def tiger_vintages(today=None):
 def _tiger_vintage(counties, work_dir):
     for vintage in tiger_vintages():
         z = os.path.join(work_dir, f"tl_{vintage}_{counties[0]}_addrfeat.zip")
-        if os.path.exists(z) or _download(TIGER_ADDRFEAT.format(year=vintage, county=counties[0]), z):
-            return vintage
+        try:
+            if os.path.exists(z) or _download(TIGER_ADDRFEAT.format(year=vintage, county=counties[0]), z):
+                return vintage
+        except Rejected:
+            return vintage  # the file is there, census.gov just won't hand it over: _insert_counties falls back
     raise SystemExit(f"No TIGER ADDRFEAT found for {counties[0]} in {tiger_vintages()}")
 
 
 def _insert_counties(c, counties, vintage, work_dir, into):
     for county in counties:
-        z = os.path.join(work_dir, f"tl_{vintage}_{county}_addrfeat.zip")
-        if not os.path.exists(z) and not _download(TIGER_ADDRFEAT.format(year=vintage, county=county), z):
+        z = _county_zip(county, vintage, work_dir)
+        if z is None:
             print(f"  [WARNING] no TIGER {vintage} ADDRFEAT for {county}")
             continue
+        year = int(os.path.basename(z).split("_")[1])
         with zipfile.ZipFile(z) as zf:
             shp = next(n for n in zf.namelist() if n.endswith(".shp"))
-        insert_tiger(c, f"/vsizip/{z}/{shp}", vintage, into)
+        insert_tiger(c, f"/vsizip/{z}/{shp}", year, into)
+
+
+def _county_zip(county, vintage, work_dir):
+    """The county's ADDRFEAT zip for the vintage, else an earlier one where census.gov rejects that file; None when
+    the vintage has no file for the county."""
+    for year in [v for v in tiger_vintages() if v <= vintage]:
+        z = os.path.join(work_dir, f"tl_{year}_{county}_addrfeat.zip")
+        try:
+            if os.path.exists(z) or _download(TIGER_ADDRFEAT.format(year=year, county=county), z):
+                if year != vintage:
+                    print(f"  [WARNING] TIGER {vintage} ADDRFEAT for {county} is rejected by census.gov; using {year}")
+                return z
+            return None  # no such file for the vintage (or the earlier year tried)
+        except Rejected:
+            continue
+    raise SystemExit(f"census.gov rejects every recent TIGER ADDRFEAT for {county} ({tiger_vintages()}); re-run the job")
 
 
 def load_tiger(c, job, jurisdiction, work_dir):

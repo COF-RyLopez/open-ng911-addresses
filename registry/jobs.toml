@@ -33,7 +33,7 @@ country = "US"
 code = "AR"
 fips = "05"
 name = "Arkansas"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-ca"
