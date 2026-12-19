@@ -105,7 +105,7 @@ country = "US"
 code = "ID"
 fips = "16"
 name = "Idaho"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-il"
@@ -137,7 +137,7 @@ country = "US"
 code = "KS"
 fips = "20"
 name = "Kansas"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-ky"
@@ -241,7 +241,7 @@ country = "US"
 code = "NH"
 fips = "33"
 name = "New Hampshire"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-nj"
@@ -321,7 +321,7 @@ country = "US"
 code = "RI"
 fips = "44"
 name = "Rhode Island"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-sc"
@@ -393,7 +393,7 @@ country = "US"
 code = "WV"
 fips = "54"
 name = "West Virginia"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-wi"

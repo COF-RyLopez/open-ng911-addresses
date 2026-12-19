@@ -71,14 +71,19 @@ def source_paths(job, commit=None):
         return []
 
 
-def affected_jobs(changed, old, new, jobs=None):
-    """Every job (enabled or not) that reads one of the changed paths at either commit, with the paths."""
+def affected_jobs(changed, old, new, jobs=None, oa_git=None):
+    """Every job (enabled or not) that reads one of the changed paths at either commit, with the paths.
+    oa_git: the clone holding both commits; a job that discovers its sources reads the registry from it."""
     changed = set(changed)
     out = []
-    for j in jobs if jobs is not None else registry.jobs():
-        hit = sorted(changed & (set(source_paths(j, old)) | set(source_paths(j, new))))
-        if hit:
-            out.append((j, hit))
+    openaddresses.LOCAL_GIT = oa_git
+    try:
+        for j in jobs if jobs is not None else registry.jobs():
+            hit = sorted(changed & (set(source_paths(j, old)) | set(source_paths(j, new))))
+            if hit:
+                out.append((j, hit))
+    finally:
+        openaddresses.LOCAL_GIT = None
     return out
 
 
@@ -106,7 +111,7 @@ def bump(oa_git, pin_file=PIN_FILE):
     changed = changed_paths(oa_git, old, new) if old else sorted(
         p[len("sources/"):-len(".json")] for p in _git("ls-tree", "-r", "--name-only", new, "sources/",
                                                        cwd=oa_git).split() if p.endswith(".json"))
-    affected = affected_jobs(changed, old, new)
+    affected = affected_jobs(changed, old, new, oa_git=oa_git)
     text = None
     if os.path.exists(pin_file):
         with open(pin_file) as fh:
@@ -129,7 +134,7 @@ def plan(base, oa_git=None):
     if files != {PIN_PATH} or not (old and new and oa_git):
         return [j.id for j in enabled]
     changed = changed_paths(oa_git, old, new)
-    return [j.id for j, _ in affected_jobs(changed, old, new, enabled)]
+    return [j.id for j, _ in affected_jobs(changed, old, new, enabled, oa_git)]
 
 
 def main():

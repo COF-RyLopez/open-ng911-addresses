@@ -32,8 +32,21 @@ def pin(registry_dir=registry.REGISTRY_DIR):
     return {"commit": p["commit"], "date": str(p["date"])}
 
 
+# A clone of openaddresses to read the registry from instead of GitHub (oa_sync sets it while it compares two
+# commits): it has every commit a pin bump names, and costs no API calls however many jobs discover sources.
+LOCAL_GIT = None
+
+
+def _show(*args):
+    import subprocess
+    return subprocess.run(["git", *args], cwd=LOCAL_GIT, check=True, capture_output=True, text=True).stdout
+
+
 def source_definition(path, commit=None):
-    url = OA_RAW.format(commit=commit or pin()["commit"], path=path)
+    commit = commit or pin()["commit"]
+    if LOCAL_GIT:
+        return json.loads(_show("show", f"{commit}:sources/{path}.json"))
+    url = OA_RAW.format(commit=commit, path=path)
     return json.loads(arcgis.get(url, timeout=60, tries=1))
 
 
@@ -56,6 +69,9 @@ def source_paths(job, commit=None, registry_dir=registry.REGISTRY_DIR):
 
 def tree(commit=None):
     """Every source path in OpenAddresses' registry at a commit (one GitHub API call; GITHUB_TOKEN if set)."""
+    if LOCAL_GIT:
+        out = _show("ls-tree", "-r", "--name-only", commit or pin()["commit"], "sources/")
+        return [p[len("sources/"):-len(".json")] for p in out.split() if p.endswith(".json")]
     import urllib.request
     url = OA_TREE.format(commit=commit or pin()["commit"])
     headers = {"Accept": "application/vnd.github+json", "User-Agent": arcgis.USER_AGENT}
@@ -293,7 +309,9 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
             CASE WHEN ST_GeometryType(geom) <> 'POINT' THEN 'not_point'
                  WHEN street IS NULL THEN 'no_street'
                  WHEN site_type IN ({excluded}) THEN 'excluded_site_type' END AS drop_reason,
-            concat_ws('|', number, upper(street), upper(unit), round(ST_X(geom), 6), round(ST_Y(geom), 6)) AS addr_key
+            -- ST_X/ST_Y only on points: a polygon is dropped above, and must not stop the build (Wyoming's parcels)
+            CASE WHEN ST_GeometryType(geom) = 'POINT' THEN
+                concat_ws('|', number, upper(street), upper(unit), round(ST_X(geom), 6), round(ST_Y(geom), 6)) END AS addr_key
         FROM agency_raw""")
     c.execute(f"""CREATE OR REPLACE TABLE agency_addr AS
         WITH k AS (

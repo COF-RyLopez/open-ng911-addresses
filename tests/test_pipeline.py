@@ -108,6 +108,25 @@ def test_exclude_site_types_drops_and_counts(conn, vt):
     assert conn.execute("SELECT count(*) FROM agency_addr WHERE source_id = '1005'").fetchall()[0][0] == 0
 
 
+def test_a_polygon_in_an_address_layer_is_dropped_not_fatal(conn, vt, tmp_path):
+    """A parcel polygon among the points (Wyoming's statewide source is all parcels) is counted as not_point;
+    it doesn't stop the build."""
+    _, jur = vt
+    street.install(conn)
+    nena.install(conn)
+    fieldmap.install(conn)
+    path = tmp_path / "points.ndjson"
+    polygon = {"p": {"ESITEID": "P-1", "HOUSE_NUMBER": "1", "SN": "PARCEL", "ST": "RD"},
+               "g": json.dumps({"type": "Polygon", "coordinates": [[[-73.1, 44.1], [-73.09, 44.1], [-73.09, 44.11],
+                                                                    [-73.1, 44.1]]]})}
+    with open(os.path.join(FIXTURES, "vt_agency_points.ndjson")) as f:
+        path.write_text(f.read() + json.dumps(polygon) + "\n")
+    conform = {"number": "HOUSE_NUMBER", "street": ["PD", "PT", "SN", "ST", "SD"], "addrtype": "SITETYPE"}
+    openaddresses.create_agency_addr(conn, jur.sources[0], str(path), conform, True)
+    assert conn.execute("SELECT sum(n) FROM agency_dropped WHERE reason = 'not_point'").fetchall()[0][0] == 1
+    assert conn.execute("SELECT count(*) FROM agency_addr WHERE source_id = 'P-1'").fetchall()[0][0] == 0
+
+
 def test_address_sources_combined(conn, vt):
     """Several address Sources in one job: all their points, a site both publish kept once (the earlier Source's)
     and the other counted."""

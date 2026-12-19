@@ -33,8 +33,9 @@ def test_changed_paths_and_affected_jobs(tmp_path):
     oa, old, new = fake_oa(tmp_path)
     changed = oa_sync.changed_paths(str(oa), old, new)
     assert changed == ["us/oh/franklin", "us/vt/statewide"]
-    affected = {j.id: paths for j, paths in oa_sync.affected_jobs(changed, old, new)}
-    # Vermont reads its statewide file; North Dakota's didn't change; Ohio has no registry file, so nothing yet
+    affected = {j.id: paths for j, paths in oa_sync.affected_jobs(changed, old, new, oa_git=str(oa))}
+    # Vermont reads its statewide file; North Dakota's didn't change; Ohio discovers its sources, and the new Ohio
+    # file has no address layer, so nothing yet
     assert affected == {"us-vt": ["us/vt/statewide"]}
 
 
@@ -56,9 +57,23 @@ def test_read_pin():
 
 def test_source_paths_of_a_job_without_a_registry_file():
     assert "us/vt/statewide" in oa_sync.source_paths(registry.job("us-vt"))
-    assert oa_sync.source_paths(registry.job("us-oh")) == []
+    assert oa_sync.source_paths(registry.job("us-ga")) == []  # no registry file yet
 
 
 def test_pin_text_keeps_the_comments():
     text = "# pinned\n[openaddresses]\ncommit = \"old\"\ndate = \"2026-11-01\"\n"
     assert oa_sync.pin_text("new", "2026-11-26", text) == "# pinned\n[openaddresses]\ncommit = \"new\"\ndate = \"2026-11-26\"\n"
+
+
+def test_a_discovering_job_is_affected_by_a_new_source(tmp_path):
+    """A job that discovers its sources (Ohio's registry) is rebuilt when OpenAddresses adds one for its state,
+    read from the clone, not GitHub."""
+    oa, old, _ = fake_oa(tmp_path)
+    (oa / "sources" / "us" / "oh" / "delaware.json").write_text(
+        '{"coverage": {"county": "Delaware"}, "layers": {"addresses": [{"name": "county"}]}}\n')
+    git(oa, "add", "-A")
+    git(oa, "commit", "-q", "-m", "three")
+    new = git(oa, "rev-parse", "HEAD")
+    changed = oa_sync.changed_paths(str(oa), old, new)
+    affected = {j.id: paths for j, paths in oa_sync.affected_jobs(changed, old, new, oa_git=str(oa))}
+    assert affected["us-oh"] == ["us/oh/delaware"]

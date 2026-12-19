@@ -226,3 +226,35 @@ def test_matcher_compares_the_full_number(conn):
     assert matcher.match(conn) == 1
     assert conn.execute("SELECT address_uid, gers_id FROM address_match").fetchall() == [("r1", "o-half")]
     assert matcher.copies(conn) == 0
+
+
+def test_tiger_download_retries_a_rejected_response(tmp_path, monkeypatch):
+    """census.gov's firewall can answer a TIGER zip with an HTML 'Request Rejected' page (HTTP 200): retried, and
+    never saved as the zip (it was, and the build died opening it)."""
+    from open_ng911.sources import arcgis, centerlines
+    rejected = b"<html><head><title>Request Rejected</title></head></html>"
+    answers = iter([rejected, b"PK\x03\x04zip"])
+    monkeypatch.setattr(arcgis, "get", lambda url, **kw: next(answers))
+    monkeypatch.setattr(centerlines.time, "sleep", lambda s: None)
+    path = tmp_path / "tl_2026_16053_addrfeat.zip"
+    assert centerlines._download("https://example.invalid/x.zip", str(path))
+    assert path.read_bytes().startswith(b"PK")
+
+    monkeypatch.setattr(arcgis, "get", lambda url, **kw: rejected)
+    with pytest.raises(centerlines.Rejected):
+        centerlines._download("https://example.invalid/x.zip", str(tmp_path / "y.zip"))
+    assert not (tmp_path / "y.zip").exists()
+
+
+def test_tiger_falls_back_a_year_for_a_rejected_county(tmp_path, monkeypatch):
+    """A county whose current ADDRFEAT census.gov always rejects (Washington County, Idaho, 2026) takes the year
+    before; a county it rejects for every year stops the job with a clear message."""
+    from open_ng911.sources import arcgis, centerlines
+    monkeypatch.setattr(centerlines.time, "sleep", lambda s: None)
+    monkeypatch.setattr(centerlines, "tiger_vintages", lambda today=None: [2026, 2025, 2024])
+    monkeypatch.setattr(arcgis, "get", lambda url, **kw: b"PK\x03\x04" if "TIGER2025" in url else b"<html>Rejected")
+    z = centerlines._county_zip("16053", 2026, str(tmp_path))
+    assert z.endswith("tl_2025_16053_addrfeat.zip")
+    monkeypatch.setattr(arcgis, "get", lambda url, **kw: b"<html>Rejected")
+    with pytest.raises(SystemExit, match="16053"):
+        centerlines._county_zip("16053", 2026, str(tmp_path / "none"))
