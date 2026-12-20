@@ -121,7 +121,7 @@ country = "US"
 code = "IN"
 fips = "18"
 name = "Indiana"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-ia"
@@ -145,7 +145,7 @@ country = "US"
 code = "KY"
 fips = "21"
 name = "Kentucky"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-la"
@@ -193,7 +193,7 @@ country = "US"
 code = "MN"
 fips = "27"
 name = "Minnesota"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-ms"
@@ -289,7 +289,7 @@ country = "US"
 code = "OH"
 fips = "39"
 name = "Ohio"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-ok"
@@ -305,7 +305,7 @@ country = "US"
 code = "OR"
 fips = "41"
 name = "Oregon"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-pa"
