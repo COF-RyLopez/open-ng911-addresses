@@ -43,82 +43,108 @@ nad = "not_started"
 overture = "not_started"           # addresses reach Overture through OpenAddresses
 esri_community_maps = "not_applicable"
 
-# NENA fields straight from the layer's own fields (fieldmap.py), beside the OpenAddresses conform above. Checked
-# 2026-11-26 on all 353,161 points: HOUSE_NUMBER, SN, ESN, ZIP, SITETYPE and UPDATEDATE on every point; ST
-# 324,247; PD 16,717; SD 8,294; HOUSE_NUMBERSUFFIX 797; HOUSE_NUMBERPREFIX 676; PT none. The layer has no unit,
-# postal community or MSAG community name (TOWNNAME is the town, which A3 carries; MCODE is a town code), and no
-# placement method.
+# OpenAddresses' us/vt/statewide addresses layer still points at FS_VCGI_OPENDATA_Emergency_ESITE_point_SP_v1, which
+# since 2026-12 answers only with a token (ArcGIS 499). VCGI republished the E911 points as the Site/Structure
+# Address Point view below: same ESITEID and SITETYPE, NENA field names for the address. Read in place of
+# OpenAddresses' entry until it is updated there (scripts/oa_upstream.py drafts that pull request).
+[source.oa_entry]
+name = "state"
+website = "https://www.arcgis.com/home/item.html?id=13bf900a1da249aeb35b01fd86cb74e1"
+data = "https://services1.arcgis.com/BkFxaEFNwHqX3tAw/arcgis/rest/services/FS_VCGI_OPENDATA_Emergency_SiteStructureAddressPoint_point_SP_v1_VIEW/FeatureServer/0"
+license = "https://vcgi.vermont.gov/sites/vcgi/files/warehouse/VCGI_Warranty_Copyright_Notice_2013.pdf"
+attribution = "VT Enhanced 911 Board, VCGI"
+protocol = "ESRI"
+note = "E911 Site/Structure Address Points (SSAP), including buildings, hydrants, public phones"
+
+[source.oa_entry.conform]
+format = "geojson"
+number = "Add_Number"
+street = ["St_PreDir", "St_PreTyp", "St_Name", "St_PosTyp", "St_PosDir"]
+city = "VCGI_TWNNM"
+district = "County"
+region = "State"
+postcode = "Post_Code"
+addrtype = "SITETYPE"
+
+# NENA fields straight from the layer's own fields (fieldmap.py), beside the conform above. The SSAP view (2026-12-20,
+# 354,725 points) carries NENA's own names; it adds a postal community (Post_Comm) the old ESITE layer didn't have.
+# No unit, MSAG community name or placement method.
 [source.nena]
-addnum_pre = "HOUSE_NUMBERPREFIX"
-add_number = "HOUSE_NUMBER"
-addnum_suf = "HOUSE_NUMBERSUFFIX"
-st_predir = "PD"
-st_pretyp = "PT"
-st_name = "SN"
-st_postyp = "ST"
-st_posdir = "SD"
+addnum_pre = "AddNum_Pre"
+add_number = "Add_Number"
+addnum_suf = "AddNum_Suf"
+st_premod = "St_PreMod"
+st_predir = "St_PreDir"
+st_pretyp = "St_PreTyp"
+st_name = "St_Name"
+st_postyp = "St_PosTyp"
+st_posdir = "St_PosDir"
+st_posmod = "St_PosMod"
 esn = "ESN"
-post_code = "ZIP"
-dateupdate = "UPDATEDATE"
+post_comm = "Post_Comm"
+post_code = "Post_Code"
+dateupdate = "DateUpdate"
 
 # SITETYPE -> Place_Type (IANA Location Types). Only types with a clear equivalent; the rest (accessory
-# buildings, commercial, development sites ...) stay empty, and every point keeps its SITETYPE as source_site_type.
+# buildings, business services, development sites, farms ...) stay empty, and every point keeps its SITETYPE as
+# source_site_type. The SSAP view's 113 SITETYPE values (2026-12-20) are title case and partly renamed from the
+# old layer's.
 [source.nena.place_type]
 function = "map"
 field = "SITETYPE"
 else = ""
 [source.nena.place_type.mapping]
-"SINGLE FAMILY DWELLING" = "residence"
-"MOBILE HOME" = "residence"
-"CAMP" = "residence"
-"MULTI-FAMILY DWELLING" = "residence"
-"CONDOMINIUM" = "residence"
-"OTHER RESIDENTIAL" = "residence"
-"SEASONAL HOME" = "residence"
-"RESIDENTIAL FARM" = "residence"
-"LODGING B&B / HOTEL / MOTEL / INN" = "hotel"
-"HOUSE OF WORSHIP" = "place-of-worship"
-"RETAIL FACILITY" = "store"
-"GROCERY STORE" = "store"
-"PHARMACY" = "store"
-"CAMPGROUND" = "campground"
-"OFFICE BUILDING" = "office"
-"INDUSTRIAL" = "industrial"
-"MANUFACTURING FACILITY" = "industrial"
-"SCHOOL K / 12" = "school"
-"RESTAURANT" = "restaurant"
-"GOVERNMENT" = "government"
-"STATE GOVERNMENT FACILITY" = "government"
-"US GOVERNMENT FACILITY" = "government"
-"HEALTH CLINIC" = "hospital"
-"HOSPITAL / MEDICAL CENTER" = "hospital"
-"OUTPATIENT CLINIC" = "hospital"
-"NURSING HOME / LONG TERM CARE" = "care-facility"
-"PUBLIC TELEPHONE" = "phone-box"
-"UTILITY POLE W/PHONE" = "phone-box"
-"COMMUNICATION BOX" = "utilitybox"
-"FIRE STATION" = "fire-station"
-"POST OFFICE" = "post-office"
-"LIBRARY" = "library"
-"MUSEUM" = "museum"
-"WAREHOUSE" = "warehouse"
-"BANK" = "bank"
-"CITY / TOWN HALL" = "town-hall"
-"TOWN OFFICE" = "town-hall"
-"TOWN GARAGE" = "municipal-garage"
-"PRISON / CORRECTIONAL FACILITY" = "prison"
-"BUS STATION / DISPATCH FACILITY" = "bus-station"
-"RAILROAD STATION" = "train-station"
-"SPORTS ARENA / STADIUM" = "stadium"
-"AUDITORIUM / CONCERT HALL / THEATER / OPERA HOUSE" = "theater"
-"YOUTH CAMP" = "youth-camp"
-"TRANSFER STATION" = "waste-transfer-facility"
-"PARK AND RIDE / COMMUTER LOT" = "parking"
-"TRAILHEAD" = "outdoors"
-"PICNIC AREA" = "outdoors"
-"STATE PARK" = "outdoors"
-"PUBLIC BEACH" = "outdoors"
-"OTHER" = "other"
+"Single Family Dwelling" = "residence"
+"Camp" = "residence"
+"Mobile Home" = "residence"
+"Multi-Family Complex" = "residence"
+"Multi-family Residence" = "residence"
+"Seasonal Home" = "residence"
+"Residential Other" = "residence"
+"Residential Farm" = "residence"
+"Lodging Facility" = "hotel"
+"Religious / Spiritual Facility" = "place-of-worship"
+"Retail Facility" = "store"
+"Grocery Sales" = "store"
+"Pharmacy" = "store"
+"Campground / RV Park" = "campground"
+"Office Building" = "office"
+"Manufacturing Facility" = "industrial"
+"School / Elementary" = "school"
+"School / Middle" = "school"
+"School / High" = "school"
+"Restaurant / Food Service" = "restaurant"
+"State Government Facility" = "government"
+"US Government Facility" = "government"
+"Town Government Facility" = "government"
+"Court House" = "government"
+"State Capitol" = "government"
+"Health Clinic" = "hospital"
+"Hospital / Medical Center" = "hospital"
+"Assisted Living Facility" = "care-facility"
+"Emergency Phone / Public Phone" = "phone-box"
+"Telephone Pole w/ Utility" = "phone-box"
+"Communication Box" = "utilitybox"
+"Fire Service" = "fire-station"
+"Post Office" = "post-office"
+"Library" = "library"
+"Museum" = "museum"
+"Warehouse" = "warehouse"
+"Bank / ATM" = "bank"
+"City / Town Office" = "town-hall"
+"Town Highway Garage" = "municipal-garage"
+"Prison / Correctional Facility" = "prison"
+"Bus Station" = "bus-station"
+"Railroad Station / Stop" = "train-station"
+"Sports Arena / Stadium" = "stadium"
+"Auditorium / Theater" = "theater"
+"Youth Camp" = "youth-camp"
+"Transfer Station" = "waste-transfer-facility"
+"Public Parking / Park & Ride" = "parking"
+"Trailhead / Trail Junction" = "outdoors"
+"Park / Picnic Area" = "outdoors"
+"State Park Facility" = "outdoors"
+"Public Beach / Swimming Area" = "outdoors"
 
 # Road centerlines: the E911 Board's own road layer, read through OpenAddresses' us/vt/statewide `centerlines`
 # layer (we proposed it there: openaddresses/openaddresses#10178). Every Vermont Package is covered, so
@@ -137,25 +163,52 @@ attribution = "VT Enhanced 911 Board, VCGI"
 # 98 not a road (VCGI metadata, EmergencyE911_RDS)
 exclude = { field = "AOTCLASS", values = ["65", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "96", "98"] }
 
-# NENA fields straight from the road layer's own fields. Left/right ESN (LESN, RESN), town (LTWN, RTWN) and ZIP
-# are on every segment (2,000-segment sample, 2026-11-26); PARITYLEFT/RIGHT and SPEEDLIMIT are empty.
+# OpenAddresses' us/vt/statewide centerlines layer still points at FS_VCGI_OPENDATA_Emergency_RDS_line_SP_v1, which
+# since 2026-12 answers only with a token (ArcGIS 499). VCGI republished the roads as the Road Centerline view below:
+# same SEGMENTID and AOTCLASS, NENA field names otherwise. Read in place of OpenAddresses' entry until it is updated
+# there; the filter and classification are OpenAddresses' own.
+[source.oa_entry]
+name = "state"
+website = "https://www.arcgis.com/home/item.html?id=6b411efd890b44fe8ede9e37aace9f25"
+data = "https://services1.arcgis.com/BkFxaEFNwHqX3tAw/arcgis/rest/services/FS_VCGI_OPENDATA_Emergency_RoadCenterLine_line_SP_v1_VIEW/FeatureServer/0"
+license = "https://vcgi.vermont.gov/sites/vcgi/files/warehouse/VCGI_Warranty_Copyright_Notice_2013.pdf"
+attribution = "VT Enhanced 911 Board, VCGI"
+protocol = "ESRI"
+
+[source.oa_entry.conform]
+format = "geojson"
+filter = "AOTCLASS NOT IN (65, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 96, 98)"
+id = "SEGMENTID"
+name = ["St_PreDir", "St_PreTyp", "St_Name", "St_PosTyp", "St_PosDir"]
+addr_from_left = "FromAddr_L"
+addr_to_left = "ToAddr_L"
+addr_from_right = "FromAddr_R"
+addr_to_right = "ToAddr_R"
+zip_left = "PostCode_L"
+zip_right = "PostCode_R"
+classification = { function = "map", field = "AOTCLASS", else = "unclassified", mapping = { "1" = "secondary", "2" = "tertiary", "3" = "residential", "8" = "service", "9" = "service", "10" = "service", "11" = "secondary", "12" = "secondary", "13" = "secondary", "14" = "secondary", "15" = "secondary", "16" = "secondary", "20" = "tertiary", "21" = "tertiary", "22" = "tertiary", "23" = "tertiary", "24" = "tertiary", "25" = "tertiary", "30" = "primary", "31" = "primary", "32" = "primary", "33" = "primary", "34" = "primary", "35" = "primary", "40" = "trunk", "41" = "trunk", "42" = "trunk", "43" = "trunk", "44" = "trunk", "45" = "trunk", "46" = "trunk", "47" = "service", "50" = "motorway", "51" = "motorway", "52" = "motorway", "53" = "motorway", "54" = "motorway", "55" = "motorway_link", "56" = "motorway", "57" = "service", "59" = "motorway", "92" = "service", "97" = "service" } }
+
+# NENA fields straight from the road layer's own fields. The Road Centerline view (2026-12-20, 69,690 segments) has
+# NENA's own RoadClass and parity; it no longer carries left/right ESN or a speed limit, and OneWay is empty on every
+# segment, so those stay empty rather than invented.
 [source.nena]
-st_predir = "PD"
-st_pretyp = "PT"
-st_name = "SN"
-st_postyp = "ST"
-st_posdir = "SD"
-esn_l = "LESN"
-esn_r = "RESN"
-a3_l = "LTWN"
-a3_r = "RTWN"
-postcode_l = "LZIP"
-postcode_r = "RZIP"
-dateupdate = "UPDATEDATE"
-# RoadClass and OneWay in NENA's own words from AOTCLASS and ONEWAY, so they don't pass through the coarser
-# OpenAddresses words above. AOTCLASS 71, 91, 93, 95 and 99 (class unknown) have no NENA word: left empty, counted.
-roadclass = { function = "map", field = "AOTCLASS", mapping = { "1" = "Local", "2" = "Local", "3" = "Local", "4" = "Local", "5" = "Local", "6" = "Local", "7" = "Vehicular Trail", "8" = "Private", "9" = "Private", "10" = "Private", "11" = "Local", "12" = "Local", "13" = "Local", "14" = "Local", "15" = "Ramp", "16" = "Local", "20" = "Local", "21" = "Local", "22" = "Local", "23" = "Local", "24" = "Local", "25" = "Ramp", "30" = "Secondary", "31" = "Secondary", "32" = "Secondary", "33" = "Secondary", "34" = "Secondary", "35" = "Ramp", "40" = "Secondary", "41" = "Secondary", "42" = "Secondary", "43" = "Secondary", "44" = "Secondary", "45" = "Ramp", "46" = "Secondary", "47" = "Other", "50" = "Primary", "51" = "Primary", "52" = "Primary", "53" = "Primary", "54" = "Primary", "55" = "Ramp", "56" = "Primary", "57" = "Other", "59" = "Primary", "70" = "Vehicular Trail", "92" = "Other", "97" = "Private" } }
-oneway = { function = "map", field = "ONEWAY", mapping = { Y = "FT", X = "TF", N = "B" } }
+st_premod = "St_PreMod"
+st_predir = "St_PreDir"
+st_pretyp = "St_PreTyp"
+st_name = "St_Name"
+st_postyp = "St_PosTyp"
+st_posdir = "St_PosDir"
+st_posmod = "St_PosMod"
+parity_l = "Parity_L"
+parity_r = "Parity_R"
+a3_l = "IncMuni_L"
+a3_r = "IncMuni_R"
+postcode_l = "PostCode_L"
+postcode_r = "PostCode_R"
+postcomm_l = "PostComm_L"
+postcomm_r = "PostComm_R"
+roadclass = "RoadClass"
+dateupdate = "DateUpdate"
 
 # Service boundaries from the E911 Board's Emergency Service Zones (VCGI EmergencyE911_ESZ, 479 zones). Each zone
 # names its PSAP and its fire, law and EMS agency, so the zones merged by each name give the four layers (layers.py

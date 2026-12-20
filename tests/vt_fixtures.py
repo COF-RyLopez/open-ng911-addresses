@@ -68,8 +68,8 @@ def fixture_loaders(tmp_path, overture_rows=OVERTURE):
 
     def agency_addr(c, job, jur, work):
         source = jur.sources[0]
-        entry = {"number": "HOUSE_NUMBER", "street": ["PD", "PT", "SN", "ST", "SD"], "city": "TOWNNAME",
-                 "postcode": "ZIP", "addrtype": "SITETYPE"}  # the conform in us/vt/statewide.json
+        entry = {"number": "Add_Number", "street": ["St_PreDir", "St_PreTyp", "St_Name", "St_PosTyp", "St_PosDir"], "city": "VCGI_TWNNM",
+                 "postcode": "Post_Code", "addrtype": "SITETYPE"}  # the registry's oa_entry conform (us-vt)
         openaddresses.create_agency_addr(c, source, os.path.join(FIXTURES, "vt_agency_points.ndjson"), entry, True)
 
     def overture_addr(c, job, jur, work):
