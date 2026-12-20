@@ -193,7 +193,7 @@ country = "US"
 code = "MN"
 fips = "27"
 name = "Minnesota"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-ms"
@@ -289,7 +289,7 @@ country = "US"
 code = "OH"
 fips = "39"
 name = "Ohio"
-enabled = true
+enabled = false
 
 [[job]]
 id = "us-ok"
