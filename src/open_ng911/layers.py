@@ -76,7 +76,7 @@ def insert_source(c, source, path, has_id):
     raw = "".join(f", {r}" for r in fieldmap.raw_columns(source, layer, country))
     native = ", ".join(fieldmap.native_columns(source, layer, country))
     ncols = fieldmap.column_names(layer, country)
-    sid = f"nullif(trim(p->>{db.quote(source.id_field)}), '')" if has_id else "NULL"
+    sid = f"nullif(trim(p->>{db.quote(source.id_field)}), '')" if has_id else "NULL::VARCHAR"
     if source.dissolve:
         sid = f"nullif(trim(p->>{db.quote(source.dissolve)}), '')"
     kinds = "('POINT')" if key in POINTS else "('POLYGON', 'MULTIPOLYGON')"

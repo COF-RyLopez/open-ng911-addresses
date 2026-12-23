@@ -80,7 +80,7 @@ def insert_government(c, source, path, conform, has_id):
     ids.install(c)
     cls = openaddresses.conform_sql(conform.get("classification"))
     oneway = openaddresses.conform_sql(conform.get("oneway"))
-    sid = openaddresses.conform_sql(conform.get("id")) if has_id else "NULL"
+    sid = openaddresses.conform_sql(conform.get("id")) if has_id else "NULL::VARCHAR"
     ex = source.exclude
     keep = (f"coalesce(p->>'{ex['field']}', '') NOT IN ("
             + ", ".join(db.quote(v) for v in ex["values"]) + ")") if ex else "true"

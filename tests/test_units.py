@@ -61,7 +61,7 @@ def test_registry_refuses_a_domain_without_opt_in(vt):
 def test_conform_sql():
     assert conform_sql("A") == "nullif(trim(coalesce(p->>'A', '')), '')"
     assert "concat_ws" in conform_sql(["A", "B"])
-    assert conform_sql({"function": "regexp"}) == "NULL"
+    assert conform_sql({"function": "regexp"}) == "NULL::VARCHAR"
 
 
 def test_conform_functions(conn):

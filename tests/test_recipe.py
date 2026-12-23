@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import sqlite3
 import zipfile
 
 import pytest
@@ -106,6 +107,11 @@ def test_recipe_gives_the_packages_rows(offline, tmp_path, conn):
         assert report["agency_owed"]["PsapPolygon"]["ServiceURI"] == report["layers"]["PsapPolygon"]
         n = done.c.execute(f"SELECT count(*), count(DISTINCT NGUID) FROM ST_Read({db.quote(work + '/SiteStructureAddressPoint.gpkg')})")
         assert n.fetchall() == [(report["layers"]["SiteStructureAddressPoint"],) * 2]
+        for lyr in r["layers"]:  # ArcGIS opens a GeoPackage layer as a feature class only when its type is declared
+            if report["layers"][lyr["layer"]]:
+                con = sqlite3.connect(os.path.join(work, lyr["layer"] + ".gpkg"))
+                declared = con.execute("SELECT geometry_type_name FROM gpkg_geometry_columns").fetchall()
+                assert declared == [(lyr["geometry"].split()[0].upper(),)]
 
 
 def test_service_layer_outage_leaves_that_layer_empty(offline, tmp_path, monkeypatch):

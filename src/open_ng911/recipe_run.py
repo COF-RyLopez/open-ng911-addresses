@@ -46,7 +46,11 @@ class Runner:
     def steps(self, steps):
         for step in steps:
             if "sql" in step:
-                self.c.execute(self.text(step["sql"], sql=True))
+                try:
+                    self.c.execute(self.text(step["sql"], sql=True))
+                except Exception:
+                    print(f"  failed on: {step['sql'][:400]}")
+                    raise
             elif "fetch" in step:
                 self.fetch(step["fetch"])
             elif "extent" in step:
@@ -79,6 +83,7 @@ class Runner:
             self.tokens[YEAR] = str(year)
             try:
                 if centerlines._download(self.text(d["url"]), self.text(d["path"])):
+                    print(f"  {d['note']}")
                     return True
             except centerlines.Rejected as e:
                 print(f"  [WARNING] {e}")
@@ -112,7 +117,7 @@ def write(r, out_dir):
         if os.path.exists(path):
             os.remove(path)
         r.c.execute(f"COPY ({select}) TO {db.quote(path)} (FORMAT GDAL, DRIVER 'GPKG', LAYER_NAME {db.quote(name)}, "
-                    f"SRS 'EPSG:4326')")
+                    f"GEOMETRY_TYPE '{lyr['geometry'].split()[0].upper()}', SRS 'EPSG:4326')")
     report["dropped"] = [list(x) for x in r.c.execute(r.recipe["dropped"]).fetchall()]
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2)

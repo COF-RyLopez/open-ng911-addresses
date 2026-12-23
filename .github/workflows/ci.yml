@@ -113,6 +113,9 @@ jobs:
           PYTHONPATH: src
         run: |
           python -m open_ng911.recipe --job ${{ matrix.job }} --out data/recipes
+          echo "::group::The recipe, gzip + base64: for an agent whose network can't reach the artifact store"
+          gzip -9 -c data/recipes/${{ matrix.job }}.json | base64 -w 4000 | sed 's/^/recipe64 /'
+          echo "::endgroup::"
           uv venv -q /tmp/duckdb15 && uv pip install -q --python /tmp/duckdb15 "duckdb==1.5.6"
           /tmp/duckdb15/bin/python -u -m open_ng911.recipe_run data/recipes/${{ matrix.job }}.json --out data/recipe-run --compare data/output/release=*/${{ matrix.job }}
       - if: always() && hashFiles('data/recipes/*.json') != ''

@@ -23,8 +23,8 @@ Steps, run in order on one DuckDB connection with the spatial extension (recipe_
         '{layer:<name>}' in the url is the id of the layer with that name in the service's own list.
     {"extent": "<sql>"}     xmin, ymin, xmax, ymax of the area to clip the fetches after it to
     {"when": "<sql>", "steps": [...]}    only if the query's one value is true
-    {"download": {url, path, years}}     a zip, for the newest of the last `years` years that has it (sets @@YEAR@@);
-                                         none: skip the rest of the group and say so
+    {"download": {url, path, years, note}}     a zip, for the newest of the last `years` years that has it (sets @@YEAR@@);
+                                         note: what to tell the user then. None: skip the rest of the group, say so
 
 Tokens the runner replaces everywhere: @@WORK@@ (a folder, forward slashes), @@GEOID@@ (the Package), @@UPDATED@@ (now,
 UTC), @@YEAR@@.
@@ -136,7 +136,9 @@ def _tiger_roads(c, job, jurisdiction, work_dir):
     outer, c.steps = c.steps, []
     zip_path = f"{work_dir}/tl_{YEAR}_{GEOID}_addrfeat.zip"
     c.steps.append({"download": {"url": centerlines.TIGER_ADDRFEAT.format(year=YEAR, county=GEOID), "path": zip_path,
-                                 "years": len(centerlines.tiger_vintages())}})
+                                 "years": len(centerlines.tiger_vintages()),
+                                 "note": "No agency road centerlines cover this area, so its roads are the Census "
+                                         "Bureau's TIGER address-range roads."}})
     centerlines.insert_tiger(c, f"/vsizip/{zip_path}/tl_{YEAR}_{GEOID}_addrfeat.shp", YEAR)
     centerlines.add_meta(c, {"source_key": f"tiger-addrfeat-{YEAR}", "road_source": "tiger", "license_status": "open",
                              "agency": "U.S. Census Bureau (TIGER/Line address range features)"})

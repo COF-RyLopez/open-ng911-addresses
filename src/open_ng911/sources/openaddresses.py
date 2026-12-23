@@ -172,7 +172,7 @@ def conform_sql(spec, env=None):
     mph_to_kph. A pattern our regex engine (RE2) can't run, or an unknown function, is left empty and named in the
     build log."""
     sql = _conform(spec, env or {})
-    return "NULL" if sql is None else f"nullif(trim({sql}), '')"
+    return "NULL::VARCHAR" if sql is None else f"nullif(trim({sql}), '')"
 
 
 def _raw(name, env):
@@ -293,7 +293,7 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
     native = ", ".join(fieldmap.native_columns(source, layer, country))
     excluded = ", ".join(db.quote(t) for t in source.exclude_site_types) or "NULL"
     site_type = conform_sql(conform.get("addrtype"))
-    sid = f"nullif(trim(p->>'{source.id_field}'), '')" if has_id else "NULL"
+    sid = f"nullif(trim(p->>'{source.id_field}'), '')" if has_id else "NULL::VARCHAR"
     c.execute(f"""CREATE OR REPLACE TABLE agency_raw AS
             SELECT {sid} AS source_id,
                    -- a house number stored as a double ('427.0', PEI) is the integer it holds
