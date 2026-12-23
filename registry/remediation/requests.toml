@@ -106,6 +106,76 @@ status = "found"
 last_checked = "2026-11-26"
 
 [[request]]
+key = "us-ca-fresno-addresses"
+job = "us-ca"
+publisher = "County of Fresno, with the cities of Fresno and Clovis"
+layers = ["addresses"]
+sources = ["us/ca/fresno (REGIONAL_ADDRESS_VW)"]
+issue = "stated_unreviewed"
+found = "OpenAddresses links the county's public records request page as the licence, which states no reuse terms for this layer. The same publisher's streets and parcels are CC0 1.0."
+evidence = "https://www.fresnocountyca.gov/Departments/County-Administrative-Office/Public-Records-Request"
+ask = "Whether the regional address points are CC0 1.0 like the regional streets."
+contact = "https://datasharing-cofgisonline.hub.arcgis.com/pages/our-data"
+status = "found"
+last_checked = "2026-12-22"
+
+[[request]]
+key = "us-ca-fresno-dispatch"
+job = "us-ca"
+publisher = "County of Fresno (law dispatch areas and fire dispatch zones)"
+layers = ["police", "fire"]
+sources = ["City_County_CAD/FeatureServer/78", "Fire/FeatureServer/0"]
+issue = "unstated"
+found = "Neither layer states a licence. Two ES_NGUID values in the fire layer are each on two zones."
+evidence = "https://services3.arcgis.com/ibgDyuD2DLBge82s/arcgis/rest/services/City_County_CAD/FeatureServer/78"
+ask = "Which licence applies to both layers, whether they are the current NG9-1-1 law and fire boundaries, and whether PSAP and EMS boundaries are published."
+contact = "https://datasharing-cofgisonline.hub.arcgis.com/pages/our-data"
+status = "found"
+last_checked = "2026-12-22"
+
+[[request]]
+key = "us-ca-kings"
+job = "us-ca"
+publisher = "County of Kings"
+layers = ["addresses", "centerlines"]
+sources = ["us/ca/kings (Address_Kings_County, Streets)"]
+issue = "presumed"
+found = "OpenAddresses records no licence for the addresses and presumes attribution for the streets."
+evidence = "https://countyofkingsca.gov/departments/general-services/community-development-agency/gis-mapping"
+ask = "Which licence applies to the address points and the streets, and whether ACTIVE = N marks an address no longer in use."
+contact = "https://countyofkingsca.gov/departments/general-services/community-development-agency/gis-mapping"
+status = "found"
+last_checked = "2026-12-22"
+
+[[request]]
+key = "us-ca-madera"
+job = "us-ca"
+publisher = "County of Madera"
+layers = ["addresses", "centerlines"]
+sources = ["us/ca/madera (Address_Lookup)"]
+issue = "unstated"
+found = "OpenAddresses records no licence for the addresses, and lists no road centerlines, so the Package uses TIGER's."
+evidence = "https://www.maderacounty.com/government/geographic-information-system-gis"
+ask = "Which licence applies to the address points, and whether the county publishes road centerlines."
+contact = "https://www.maderacounty.com/government/geographic-information-system-gis"
+status = "found"
+last_checked = "2026-12-22"
+
+[[request]]
+key = "us-ca-tulare-addresses"
+job = "us-ca"
+publisher = "County of Tulare"
+layers = ["addresses"]
+sources = ["us/ca/tulare (SiteStructureAddressPoints)"]
+issue = "unstated"
+found = "OpenAddresses records the county's public domain dedication for the road centerlines and no licence for the address points."
+evidence = "https://tularecounty.hub.arcgis.com/pages/disclaimer"
+ask = "Whether the public domain dedication covers the address points too."
+contact = "https://tularecounty.hub.arcgis.com/pages/disclaimer"
+status = "found"
+last_checked = "2026-12-22"
+
+[[request]]
 key = "oa-centerlines-unstated"
 job = "*"
 publisher = "187 county and city publishers (see oa_sources.csv, layer = centerlines, license_class = unstated)"

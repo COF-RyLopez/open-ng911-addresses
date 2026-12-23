@@ -41,7 +41,7 @@ country = "US"
 code = "CA"
 fips = "06"
 name = "California"
-enabled = false
+enabled = true
 
 [[job]]
 id = "us-co"

@@ -137,7 +137,8 @@ candidates.
    `job`, `packages` and `discover = ["addresses"]`, which takes the state's address Sources from OpenAddresses
    (the statewide source, else every county and city one) with their licence and ID field. First check that the
    OpenAddresses endpoint still answers: a dead one fails the job. Add the 911 authorities and the Sources' own
-   NENA field maps and checked licences as they are confirmed (see `registry/us/vt.toml`).
+   NENA field maps and checked licences as they are confirmed (see `registry/us/vt.toml`). A state with no statewide
+   source can start with some of its counties: `areas` lists the GEOIDs to build (see `registry/us/ca.toml`).
 2. Set `enabled = true` for the job in `registry/jobs.toml`. CI builds every enabled job in a matrix.
 
 ## What's next (Phase 1)

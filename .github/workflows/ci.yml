@@ -105,7 +105,7 @@ jobs:
       - id: export
         continue-on-error: true
         run: python -m open_ng911.export data/output/release=*/${{ matrix.job }} data/output/${{ matrix.job }}.gpkg
-      # The job as a recipe other programs run (recipe.py, ADR 0012), held to the smallest Package built above: run on
+      # The job as a recipe other programs run (recipe.py, ADR 0012), held to the smallest Package built above, or to all of a job of up to five: run on
       # DuckDB 1.5, the ArcGIS Pro add-in's version. A recipe has no agency data in it, so it is uploaded below.
       - if: steps.build.outcome == 'success'
         env:

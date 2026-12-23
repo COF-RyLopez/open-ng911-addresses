@@ -1,0 +1,282 @@
+# Jurisdiction registry: California (job us-ca)
+#
+# Who the Packages are for, which Source agencies' layers go into them, and where each agency stands.
+# Statuses here change by hand, and only after the agency confirms (ADR 0004, 0005).
+#
+# California has no statewide address source: OpenAddresses lists one per county, each in its own fields. So the job
+# builds the counties whose fields are mapped here (`areas`), and a county is added with its Sources. Merced (06047)
+# publishes NENA's schema and is the next candidate, but its server's robots.txt refuses automated readers, so it
+# waits for the county to say we may read it.
+
+job = "us-ca"
+packages = "county"        # one Package per county (TIGER)
+areas = ["06019", "06031", "06039", "06107"]   # Fresno, Kings, Madera, Tulare
+
+# 911 authorities: not named yet. PSAPs here are run by counties and cities, with Cal OES over the state's NG9-1-1
+# programme; which body receives each Package is still to confirm, so no Recipient is guessed (ADR 0004).
+
+# ---------------------------------------------------------------- Fresno County (06019)
+
+# The county, Fresno and Clovis maintain this layer together. No ID covers every point: ADDRESS_AGENCY_UNIQUE_ID is
+# one agency's own number and is empty on the county's points, so UIDs come from the address itself.
+[[source]]
+key = "us-ca-fresno-addresses"
+agency = "County of Fresno, with the cities of Fresno and Clovis"
+layer = "addresses"
+covers = ["06019"]
+openaddresses = "us/ca/fresno"
+oa_layer = "county"
+# ADDRESS_STATUS is ACTIVE, NOT ACTIVE, PENDING, C, P or blank (every value listed 2026-12-22). Only the addresses
+# the agencies mark as not active stay out.
+exclude = { field = "ADDRESS_STATUS", values = ["NOT ACTIVE"] }
+license_status = "unknown"    # OpenAddresses links the county's public records page (tracker: us-ca-fresno-addresses)
+license_url = "https://www.fresnocountyca.gov/Departments/County-Administrative-Office/Public-Records-Request"
+attribution = "Fresno County"
+
+# ADDRESS_LEVEL_DEFINITION and _DESCRIPTION mix floors ('First Floor'), places ('Rancheria') and bare numbers, so
+# they aren't mapped to Floor. ADDRESS_USE ('CABIN') isn't NENA's place type list.
+[source.nena]
+add_number = "ADDRESS_NUMBER"
+addnum_suf = "ADDRESS_FRACTION"
+st_predir = "STREET_DIRECTION"
+st_name = "STREET_NAME"
+st_postyp = "STREET_TYPE"
+st_posdir = "STREET_POST_DIRECTION"
+unit = "ADDRESS_UNIT"
+post_comm = "ADDRESS_ZIPCITY"
+post_code = "ADDRESS_ZIP5"
+postcodeex = "ADDRESS_ZIP4"
+dateupdate = "DATE_MAINTAINED"
+
+# Road centerlines: no address ranges and no usable segment ID (STR_ID and STR_SEG are empty where sampled).
+[[source]]
+key = "us-ca-fresno-roads"
+agency = "County of Fresno, with the cities of Fresno and Clovis"
+layer = "centerlines"
+covers = ["06019"]
+openaddresses = "us/ca/fresno"
+oa_layer = "county"
+license_status = "open"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+attribution = "County of Fresno"
+nena = { st_predir = "STR_DIR", st_name = "STR_NAME", st_postyp = "STR_TYPE", st_posdir = "STR_POST_DIR" }
+
+# The county dispatch system's law areas: which agency's officers are sent (54 areas, checked 2026-12-22). They are
+# not PSAP boundaries, so they feed the police layer only.
+[[source]]
+key = "us-ca-fresno-law"
+agency = "Fresno County Sheriff's Office (law dispatch areas)"
+layer = "police"
+covers = ["06019"]
+id_field = "LE_NGUID"
+endpoint = { data = "https://services3.arcgis.com/ibgDyuD2DLBge82s/arcgis/rest/services/City_County_CAD/FeatureServer/78", protocol = "ESRI" }
+license_status = "unknown"    # tracker: us-ca-fresno-dispatch
+license_url = ""
+attribution = "County of Fresno"
+nena = { dateupdate = "last_edited_date", servicenum = "ServiceNum", dsplayname = "NAME" }
+
+# Fire dispatch zones (19, checked 2026-12-22). ES_NGUID isn't an ID here: two values are each on two zones, so UIDs
+# come from the zone's shape.
+[[source]]
+key = "us-ca-fresno-fire"
+agency = "Fresno County Sheriff's Office (fire dispatch zones)"
+layer = "fire"
+covers = ["06019"]
+endpoint = { data = "https://services3.arcgis.com/ibgDyuD2DLBge82s/arcgis/rest/services/Fire/FeatureServer/0", protocol = "ESRI" }
+license_status = "unknown"    # tracker: us-ca-fresno-dispatch
+license_url = ""
+attribution = "County of Fresno"
+nena = { dateupdate = "last_edited_date", dsplayname = "FULLNAME" }
+
+# ---------------------------------------------------------------- Kings County (06031)
+
+[[source]]
+key = "us-ca-kings-addresses"
+agency = "County of Kings"
+layer = "addresses"
+covers = ["06031"]
+openaddresses = "us/ca/kings"
+oa_layer = "county"
+id_field = "GlobalID"
+# ACTIVE is Y, N, blank and a few stray letters; only N, the county's own mark for an address not in use, stays out.
+exclude = { field = "ACTIVE", values = ["N"] }
+license_status = "unknown"    # tracker: us-ca-kings
+license_url = ""
+attribution = "Kings County"
+
+# The UNIT field holds the word 'UNIT' and not the number, which is only in ADDRESS ('2600 OLYMPIC AVE; UNIT 1'): the
+# OpenAddresses conform reads it from there. COMMUNITY is a code ('COR'), so the postal city comes from the conform too.
+[source.nena]
+add_number = "STREET_NBR"
+st_predir = "STREET_DIR"
+st_name = "STREET_NAM"
+st_postyp = "STREET_TYP"
+post_code = "ZIPCODE"
+dateupdate = "EDIT_DATE"
+
+# ESN is one number for the whole segment, with no side stated, so ESN_L and ESN_R stay empty.
+[[source]]
+key = "us-ca-kings-roads"
+agency = "County of Kings"
+layer = "centerlines"
+covers = ["06031"]
+openaddresses = "us/ca/kings"
+oa_layer = "county"
+license_status = "unknown"    # OpenAddresses presumes attribution (tracker: us-ca-kings)
+license_url = "https://countyofkingsca.gov/departments/general-services/community-development-agency/gis-mapping"
+attribution = "County of Kings"
+
+[source.nena]
+st_predir = "PRE_DIR"
+st_name = "ST_NAME"
+st_postyp = "ST_TYPE"
+# text, '8/31/2010'
+dateupdate = { function = "regexp", field = "EDIT_DATE", pattern = '^([0-9]+)/([0-9]+)/([0-9]{4})$', replace = "$3-$1-$2" }
+
+# ---------------------------------------------------------------- Madera County (06039)
+
+# No county road centerlines are published, so Madera's roads are TIGER's.
+[[source]]
+key = "us-ca-madera-addresses"
+agency = "County of Madera"
+layer = "addresses"
+covers = ["06039"]
+openaddresses = "us/ca/madera"
+oa_layer = "county"
+id_field = "GlobalID"
+license_status = "unknown"    # tracker: us-ca-madera
+license_url = ""
+attribution = "Madera County"
+
+# OpenAddresses' entry names a field the layer doesn't have (STREET_POST_SUFFIX) and puts the house number's suffix at
+# the end of the street; this one is written to go upstream in its place.
+[source.oa_entry]
+name = "county"
+data = "https://gis.maderacounty.com/server/rest/services/Addresses/Address_Lookup/FeatureServer/0"
+attribution = "Madera County"
+website = "https://www.maderacounty.com/government/geographic-information-system-gis"
+protocol = "ESRI"
+
+[source.oa_entry.conform]
+format = "geojson"
+number = ["STREET_NUMBER", "STREET_NUMBER_SUFFIX"]
+street = ["STREET_DIRECTION", "STREET_NAME", "STREET_TYPE", "STREET_POST_DIRECTION"]
+unit = "APT_SPACE"
+city = "CITY"
+region = "STATE"
+postcode = "ZIP_CODE"
+
+[source.nena]
+add_number = "STREET_NUMBER"
+addnum_suf = "STREET_NUMBER_SUFFIX"
+st_predir = "STREET_DIRECTION"
+st_name = "STREET_NAME"
+st_postyp = "STREET_TYPE"
+st_posdir = "STREET_POST_DIRECTION"
+unit = "APT_SPACE"
+post_comm = "CITY"
+post_code = "ZIP_CODE"
+dateupdate = "last_edited_date"
+
+# ---------------------------------------------------------------- Tulare County (06107)
+
+# Both layers are in NENA's own schema. Its DiscrpAgID and NGUIDs stay the county's (ADR 0004); NGUID is the ID.
+[[source]]
+key = "us-ca-tulare-addresses"
+agency = "County of Tulare"
+layer = "addresses"
+covers = ["06107"]
+openaddresses = "us/ca/tulare"
+oa_layer = "county"
+id_field = "NGUID"
+license_status = "unknown"    # the county's open data page covers its roads by name, not this layer (tracker: us-ca-tulare-addresses)
+license_url = ""
+attribution = "County of Tulare"
+
+# Expire is the year 9999 on the points sampled: a placeholder, dropped by the date check.
+[source.nena]
+dateupdate = "DateUpdate"
+effective = "Effective"
+expire = "Expire"
+a4 = "Uninc_Comm"
+a5 = "Nbrhd_Comm"
+addnum_pre = "AddNum_Pre"
+add_number = "Add_Number"
+addnum_suf = "AddNum_Suf"
+st_premod = "St_PreMod"
+st_predir = "St_PreDir"
+st_pretyp = "St_PreTyp"
+st_presep = "St_PreSep"
+st_name = "St_Name"
+st_postyp = "St_PosTyp"
+st_posdir = "St_PosDir"
+st_posmod = "St_PosMod"
+lst_predir = "LSt_PreDir"
+lst_name = "LSt_Name"
+lst_typ = "LSt_Typ"
+lst_posdir = "LSt_PosDir"
+esn = "ESN"
+msagcomm = "MSAGComm"
+post_comm = "Post_Comm"
+post_code = "Post_Code"
+postcodeex = { function = "map", field = "PostCodeEx", mapping = { "0000" = "" } }   # '0000' is no ZIP+4
+site = "LandmkName"
+structure = "Building"
+floor = "Floor"
+unit = "Unit"
+room = "Room"
+seat = "Seat"
+addtl_loc = "Addtl_Loc"
+distmarker = "Milepost"
+place_type = "Place_Type"
+placement = "Placement"
+elevation = "Elevation"
+
+[[source]]
+key = "us-ca-tulare-roads"
+agency = "County of Tulare"
+layer = "centerlines"
+covers = ["06107"]
+openaddresses = "us/ca/tulare"
+oa_layer = "county"
+license_status = "open"    # dedicated to the public domain
+license_url = "https://tularecounty.hub.arcgis.com/pages/disclaimer"
+attribution = "County of Tulare"
+
+[source.nena]
+dateupdate = "DateUpdate"
+effective = "Effective"
+expire = "Expire"
+adnumpre_l = "AdNumPre_L"
+adnumpre_r = "AdNumPre_R"
+parity_l = "Parity_L"
+parity_r = "Parity_R"
+st_premod = "St_PreMod"
+st_predir = "St_PreDir"
+st_pretyp = "St_PreTyp"
+st_presep = "St_PreSep"
+st_name = "St_Name"
+st_postyp = "St_PosTyp"
+st_posdir = "St_PosDir"
+st_posmod = "St_PosMod"
+lst_predir = "LSt_PreDir"
+lst_name = "LSt_Name"
+lst_typ = "LSt_Typ"
+lst_posdir = "LSt_PosDir"
+esn_l = "ESN_L"
+esn_r = "ESN_R"
+msagcomm_l = "MSAGComm_L"
+msagcomm_r = "MSAGComm_R"
+a3_l = "IncMuni_L"
+a3_r = "IncMuni_R"
+a4_l = "UnincCom_L"
+a4_r = "UnincCom_R"
+a5_l = "NbrhdCom_L"
+a5_r = "NbrhdCom_R"
+postcomm_l = "PostComm_L"
+postcomm_r = "PostComm_R"
+roadclass = "RoadClass"
+oneway = "OneWay"
+speedlimit = "SpeedLimit"
+valid_l = "Valid_L"
+valid_r = "Valid_R"

@@ -152,3 +152,15 @@ def test_uids_in_sql_are_uuid5():
         got = c.execute("SELECT agency_uid('k', ?), minted_uid(?)", [v, v]).fetchall()[0]
         assert all(uuid.UUID(g).version == 5 for g in got)
     assert c.execute(f"SELECT {ids.uuid5_sql(db.quote('a:b'))}").fetchall()[0][0] == str(uuid.uuid5(ids.NAMESPACE, "a:b"))
+
+
+def test_a_job_of_a_few_packages_is_checked_whole(tmp_path):
+    def package(geoid, size):
+        (tmp_path / geoid).mkdir()
+        (tmp_path / geoid / (FILES["ssap"] + ".parquet")).write_bytes(b"x" * size)
+    for i in range(recipe_run.FEW):
+        package(f"5000{i}", 10 - i)
+    (tmp_path / "address_lineage.parquet").write_bytes(b"x")
+    assert sorted(recipe_run.to_check(str(tmp_path), FILES)) == [f"5000{i}" for i in range(recipe_run.FEW)]
+    package("50009", 1)
+    assert recipe_run.to_check(str(tmp_path), FILES) == ["50009"]

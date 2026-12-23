@@ -3,9 +3,10 @@ Runs a recipe (recipe.py) for one Package: the reference for the ArcGIS Pro add-
 against the Package the build wrote.
 
     python -m open_ng911.recipe_run data/recipes/us-vt.json --geoid 50001 --out data/recipe-run \\
-        [--compare data/output/release=<r>/us-vt]      # without --geoid: the smallest Package there
+        [--compare data/output/release=<r>/us-vt]      # without --geoid: the smallest Package there, or
+                                                        # every one of a job of up to FEW
 
-Writes <out>/<layer>.gpkg for each NENA layer with features and <out>/report.json, in the shape of export.py's report.
+Writes <out>/<geoid>/<layer>.gpkg for each NENA layer with features and <out>/<geoid>/report.json, in the shape of export.py's report.
 It needs only DuckDB and the standard library, and runs on DuckDB 1.5 (the add-in's DuckDB.NET) as well as 2.0.
 """
 import argparse
@@ -20,6 +21,8 @@ from .sources import arcgis, centerlines
 
 # Live sources are edited between the build and the check: how far apart the two may be
 TOLERANCE = 0.005
+# A job with this many Packages or fewer is checked whole: its counties often come from different Sources
+FEW = 5
 # Coordinates are written to 7 decimals (1 cm), and the last one can round either way between two reads or DuckDB versions
 SAME_PLACE = 0.0000015
 
@@ -130,10 +133,12 @@ def write(r, out_dir):
     return report
 
 
-def smallest(job_dir, files):
-    """The Package with the fewest addresses (by file size) under a job's output."""
-    sizes = {g: os.path.join(job_dir, g, files["ssap"] + ".parquet") for g in os.listdir(job_dir)}
-    return min((g for g, p in sizes.items() if os.path.exists(p)), key=lambda g: (os.path.getsize(sizes[g]), g))
+def to_check(job_dir, files):
+    """The Packages under a job's output to hold a recipe to: all of FEW, else the one with the fewest addresses (by
+    file size)."""
+    paths = {g: os.path.join(job_dir, g, files["ssap"] + ".parquet") for g in os.listdir(job_dir)}
+    sizes = sorted((os.path.getsize(p), g) for g, p in paths.items() if os.path.exists(p))
+    return [g for _, g in (sizes if len(sizes) <= FEW else sizes[:1])]
 
 
 def compare(r, package_dir, files):
@@ -186,17 +191,22 @@ def main():
         recipe = json.load(f)
     if not (a.geoid or a.compare):
         ap.error("--geoid or --compare is needed")
-    geoid = a.geoid or smallest(a.compare, files)
-    r = run(recipe, geoid, a.out)
-    report = write(r, a.out)
-    print(f"[{recipe['job']} {geoid}] recipe on DuckDB {r.c.execute('SELECT version()').fetchall()[0][0]}: "
-          + ", ".join(f"{k} {n:,}" for k, n in report["layers"].items() if n))
-    if a.compare:
-        res = compare(r, os.path.join(a.compare, geoid), files)
-        bad = {k: v for k, v in res.items() if v[2] > TOLERANCE * max(v[0], v[1])}
-        print(f"[{recipe['job']} {geoid}] recipe against the Package (built, recipe, different): {res}")
-        if bad:
-            sys.exit(f"the recipe doesn't give the Package's rows: {bad}")
+    failed = {}
+    for geoid in [a.geoid] if a.geoid else to_check(a.compare, files):
+        out = os.path.join(a.out, geoid)
+        r = run(recipe, geoid, out)
+        report = write(r, out)
+        print(f"[{recipe['job']} {geoid}] recipe on DuckDB {r.c.execute('SELECT version()').fetchall()[0][0]}: "
+              + ", ".join(f"{k} {n:,}" for k, n in report["layers"].items() if n))
+        if a.compare:
+            res = compare(r, os.path.join(a.compare, geoid), files)
+            print(f"[{recipe['job']} {geoid}] recipe against the Package (built, recipe, different): {res}")
+            bad = {k: v for k, v in res.items() if v[2] > TOLERANCE * max(v[0], v[1])}
+            if bad:
+                failed[geoid] = bad
+        r.c.close()
+    if failed:
+        sys.exit(f"the recipe doesn't give the Package's rows: {failed}")
 
 
 if __name__ == "__main__":

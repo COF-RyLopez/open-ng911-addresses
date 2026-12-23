@@ -81,9 +81,6 @@ def insert_government(c, source, path, conform, has_id):
     cls = openaddresses.conform_sql(conform.get("classification"))
     oneway = openaddresses.conform_sql(conform.get("oneway"))
     sid = openaddresses.conform_sql(conform.get("id")) if has_id else "NULL::VARCHAR"
-    ex = source.exclude
-    keep = (f"coalesce(p->>'{ex['field']}', '') NOT IN ("
-            + ", ".join(db.quote(v) for v in ex["values"]) + ")") if ex else "true"
     country = fieldmap.country_of(c)
     raw = "".join(f",\n                   {r}" for r in fieldmap.raw_columns(source, RCL, country))
     native = ", ".join(fieldmap.native_columns(source, RCL, country))
@@ -100,7 +97,7 @@ def insert_government(c, source, path, conform, has_id):
                    {openaddresses.conform_sql(conform.get('zip_right'))} AS zip_r,
                    lower({cls}) AS cls, lower({oneway}) AS ow,
                    try_cast({openaddresses.conform_sql(conform.get('speed'))} AS DOUBLE) AS kph,
-                   ST_Force2D(ST_GeomFromGeoJSON(g)) AS geom, NOT ({keep}) AS _excluded{raw}
+                   ST_Force2D(ST_GeomFromGeoJSON(g)) AS geom, {openaddresses.excluded_sql(source)} AS _excluded{raw}
             FROM read_json('{path}', columns = {{p: 'JSON', g: 'VARCHAR'}}))
         SELECT *, {native} FROM f""")
     # the registry's `exclude` (not roads a call can be routed along), then anything that isn't a line

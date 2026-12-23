@@ -108,6 +108,21 @@ def test_exclude_site_types_drops_and_counts(conn, vt):
     assert conn.execute("SELECT count(*) FROM agency_addr WHERE source_id = '1005'").fetchall()[0][0] == 0
 
 
+def test_addresses_the_agency_retired_are_excluded_and_counted(conn, vt):
+    _, jur = vt
+    street.install(conn)
+    nena.install(conn)
+    fieldmap.install(conn)
+    path = os.path.join(FIXTURES, "vt_agency_points.ndjson")
+    conform = {"number": "Add_Number", "street": ["St_PreDir", "St_PreTyp", "St_Name", "St_PosTyp", "St_PosDir"]}
+    openaddresses.create_agency_addr(conn, jur.sources[0], path, conform, True)
+    before = conn.execute("SELECT count(*) FROM agency_addr").fetchall()[0][0]
+    source = dataclasses.replace(jur.sources[0], exclude={"field": "SITETYPE", "values": ["PUBLIC TELEPHONE"]})
+    openaddresses.create_agency_addr(conn, source, path, conform, True)
+    assert conn.execute("SELECT n FROM agency_dropped WHERE reason = 'excluded_by_registry'").fetchall() == [(1,)]
+    assert conn.execute("SELECT count(*) FROM agency_addr").fetchall()[0][0] == before - 1
+
+
 def test_a_polygon_in_an_address_layer_is_dropped_not_fatal(conn, vt, tmp_path):
     """A parcel polygon among the points (Wyoming's statewide source is all parcels) is counted as not_point;
     it doesn't stop the build."""

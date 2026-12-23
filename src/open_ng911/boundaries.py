@@ -40,6 +40,8 @@ def _source(job):
 def load_package_area(c, job, jurisdiction, work_dir):
     """package_area: TIGER counties in the US, StatCan census divisions in Canada (registry.COUNTRIES)."""
     _source(job).load_package_area(c, job, work_dir)
+    if jurisdiction.areas:  # the job builds only these (registry `areas`)
+        c.execute(f"DELETE FROM package_area WHERE geoid NOT IN ({', '.join(db.quote(g) for g in jurisdiction.areas)})")
 
 
 def load_municipality(c, job, jurisdiction, work_dir):

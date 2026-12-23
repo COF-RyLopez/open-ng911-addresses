@@ -196,11 +196,15 @@ def output_layers(country):
     return out
 
 
-def _areas(job):
+def _areas(job, jurisdiction):
     """Where a program lists the job's Packages for a person to pick from, without geometry."""
     if job.country == "CA":
-        return {"url": statcan.CENSUS_SUBDIVISIONS, "where": f"PRUID='{job.fips}'", "geoid": "CDUID", "name": "CDNAME"}
-    return {"url": tiger.TIGER_COUNTIES, "where": f"STATE='{job.fips}'", "geoid": "GEOID", "name": "NAME"}
+        out = {"url": statcan.CENSUS_SUBDIVISIONS, "where": f"PRUID='{job.fips}'", "geoid": "CDUID", "name": "CDNAME"}
+    else:
+        out = {"url": tiger.TIGER_COUNTIES, "where": f"STATE='{job.fips}'", "geoid": "GEOID", "name": "NAME"}
+    if jurisdiction.areas:
+        out["where"] += f" AND {out['geoid']} IN ({', '.join(_literal(g) for g in jurisdiction.areas)})"
+    return out
 
 
 def compile(job_id, registry_dir=registry.REGISTRY_DIR):
@@ -250,7 +254,7 @@ def compile(job_id, registry_dir=registry.REGISTRY_DIR):
         "recipe_version": RECIPE_VERSION, "job": job.id, "name": job.name, "country": job.country,
         "package": registry.country(job).packages, "standard": "NENA-STA-006.3-2026",
         "openaddresses_commit": openaddresses.pin(registry_dir)["commit"],
-        "areas": _areas(job),
+        "areas": _areas(job, jur),
         "sources": [{"key": s.key, "agency": s.agency, "layer": registry.NENA_LAYER[s.layer], "covers": s.covers,
                      "license_status": s.license_status, "license_url": s.license_url, "attribution": s.attribution,
                      "url": entries[s.key]["data"]} for s in jur.sources],

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from open_ng911 import ids, matcher, overture_release, registry, street
+from open_ng911 import boundaries, ids, matcher, overture_release, recipe, registry, street
 from open_ng911.sources.openaddresses import conform_sql
 
 
@@ -49,6 +49,28 @@ def test_registry_jobs():
     for j in jobs:
         if j.enabled:
             registry.jurisdiction(j)  # every enabled job has a valid jurisdiction registry
+
+
+def test_a_job_can_build_some_of_its_counties(conn, monkeypatch):
+    """California's registry names its counties: the build makes those Packages, and a recipe offers only them."""
+    job = registry.job("us-ca")
+    jur = registry.jurisdiction(job)
+    assert job.enabled and jur.areas and {g for s in jur.sources for g in s.covers} == set(jur.areas)
+
+    class Counties:
+        @staticmethod
+        def load_package_area(c, job, work_dir):
+            c.execute("CREATE OR REPLACE TABLE package_area AS SELECT unnest(['06019', '06037', '06107']) AS geoid")
+    monkeypatch.setattr(boundaries, "_source", lambda job: Counties)
+    boundaries.load_package_area(conn, job, jur, "")
+    assert conn.execute("SELECT geoid FROM package_area ORDER BY 1").fetchall() == [("06019",), ("06107",)]
+    assert recipe._areas(job, jur)["where"] == (
+        "STATE='06' AND GEOID IN ('06019', '06031', '06039', '06107')")
+    vt = registry.job("us-vt")
+    assert recipe._areas(vt, registry.jurisdiction(vt))["where"] == "STATE='50'"
+    jur.areas = ["50001"]
+    with pytest.raises(AssertionError, match="areas"):
+        registry.validate(jur, job)
 
 
 def test_registry_refuses_a_domain_without_opt_in(vt):
