@@ -66,6 +66,16 @@ data/output/release=<overture release>/<job>/
 
 Layer files are GeoParquet 2.0, rows in Hilbert order, so they can be published as they are.
 
+## Recipes: building a Package somewhere else
+
+`python -m open_ng911.recipe --job us-vt` writes `data/recipes/us-vt.json`: the endpoints, field maps and SQL this
+pipeline uses for Vermont, with no agency data in it (ADR 0012). The
+[ArcGIS Pro add-in](https://github.com/COF-RyLopez/ArcGISPro-GeoParquet-Addin) runs it for the county a user picks and
+fills NENA's File Geodatabase template from the agencies' own services. `python -m open_ng911.recipe_run
+data/recipes/us-vt.json --geoid 50001` does the same here and writes one GeoPackage per NENA layer. It gives the
+agencies' Records only: no Overture Gap-fill candidates and no GERS IDs. CI uploads each enabled job's recipe as the
+artifact `recipe-<job>`.
+
 ## Publishing: the Portolan catalog
 
 `python -m open_ng911.catalog` turns a release's Packages into a static STAC catalog that conforms to the

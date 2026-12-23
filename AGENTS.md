@@ -41,6 +41,10 @@ prototype is `COF-RyLopez/ng911-pipeline` (ADR 0008).
 - `scenarios.py` why duplicate_address, rcl_agreement and range_overlap fail, read back against the Source's own
   fields (the fetched NDJSON in the work dir, joined on id_field): job.json `scenarios`, one line at the end of each
   CI build log. Log every new pattern in `docs/standards/source-scenarios.md` and gbrain `sim/problems/`.
+- `recipe.py` one JSON per job that another program can run for one Package (ADR 0012): the build's own functions run
+  against a recorder. `recipe_run.py` is the reference runner; CI runs it on DuckDB 1.5 against each built Package.
+  So a build step up to the NENA layers stays SQL: a choice made in Python from a query's answer isn't recorded
+  (`if n:` around a statement that does nothing on n = 0 is fine), and no Python UDFs.
 - `street.py` street parse + `street_key` (both sides of every match use it), `nena/` registry words and the
   vendored NENA-STA-006.3 and CLDXF-CA domains, `matcher.py` Record ↔ Overture pairing, `ids.py` Address UID
   and NGUID, `lineage.py` the ledger that carries UIDs across Overture releases, `package.py` writes every

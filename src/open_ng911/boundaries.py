@@ -17,11 +17,8 @@ takes that municipality, so a 1 m generalization gap doesn't make a town address
 Boundary NGUIDs come from a UID of the boundary's own government code (boundary_uid), under the Package's
 domain, the same as address NGUIDs (ADR 0002, 0003).
 """
-import contextlib
 import importlib
 import uuid
-
-import duckdb
 
 from . import db, ids, registry
 
@@ -106,9 +103,9 @@ def create_layers(c, job, updated):
 
 
 def install(c):
-    with contextlib.suppress(duckdb.Error):
-        c.remove_function("boundary_uid")
-    c.create_function("boundary_uid", boundary_uid, ["VARCHAR", "VARCHAR"], "VARCHAR", side_effects=False)
+    """boundary_uid as SQL (ids.install first)."""
+    c.execute(f"""CREATE OR REPLACE MACRO boundary_uid(source, code) AS
+                      {ids.uuid5_sql("'boundary:' || source || ':' || code")}""")
 
 
 def write_package(c, job, geoid, out):

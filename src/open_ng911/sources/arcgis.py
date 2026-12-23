@@ -51,11 +51,16 @@ def _get_json(url, tries=6):
 
 
 _INFO = {}
+# While recipe.py writes a recipe, the loaders run against this instead of the network: it notes each read
+# (fetch(...)) and answers layer_info(...).
+RECORDER = None
 
 
 def layer_info(layer_url):
     """The layer's metadata, read once per build: fetch() and its callers both need it, and every extra request
     to a flaky server is another chance to fail (PEI refused the second one, PR #31)."""
+    if RECORDER:
+        return RECORDER.layer_info(layer_url)
     if layer_url not in _INFO:
         _INFO[layer_url] = _get_json(f"{layer_url}?f=json")
     return _INFO[layer_url]
@@ -65,11 +70,14 @@ def fetch(layer_url, out_path, where="1=1", out_fields="*", workers=4, extra=Non
     """Every feature matching `where`, in WGS84, to out_path. Returns (features written, features in the layer):
     features without a geometry are skipped. `page` caps the features per request (a layer of very detailed
     polygons fails a full page on the server)."""
+    if RECORDER:
+        return RECORDER.fetch(layer_url, out_path, where, out_fields, extra, page)
     info = layer_info(layer_url)
     page = min(int(info.get("maxRecordCount") or 1000), 2000, page or 2000)
     base = {"where": where, "outFields": out_fields, "outSR": "4326", "f": "geojson", **(extra or {})}
     q = f"{layer_url}/query?"
-    total = _get_json(q + urllib.parse.urlencode({"where": where, "returnCountOnly": "true", "f": "json"}))["count"]
+    area = {k: v for k, v in (extra or {}).items() if k in ("geometry", "geometryType", "inSR", "spatialRel")}
+    total = _get_json(q + urllib.parse.urlencode({"where": where, "returnCountOnly": "true", "f": "json", **area}))["count"]
     order = info.get("objectIdField") or next((f["name"] for f in info.get("fields", []) if f.get("type") == "esriFieldTypeOID"), None)
     if order:
         base["orderByFields"] = order  # stable paging

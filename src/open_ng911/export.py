@@ -99,21 +99,37 @@ def _sql_type(dtype):
             else "DOUBLE" if d.startswith("float") else "VARCHAR")
 
 
-def _select(c, layer, files, fields, country, dtypes):
-    """The SQL for one layer across the Packages: NENA's fields under NENA's names, geometry as WKB in the
-    template's type, a polygon split at a county seam merged into one."""
+def columns(layer, country, have, fields, types):
+    """[(template field, SQL value, our schema's field)] for one layer: NENA's fields under NENA's names. have: the
+    columns the source relation has; types: the DuckDB type of each template field."""
     by_name = {f["name"]: f for f in nena.layer_fields(layer, country)}
-    have = {r[0] for r in c.execute(
-        f"DESCRIBE SELECT * FROM read_parquet({files}, union_by_name = true)").fetchall()}
     cols = []
-    for tf, dt in zip(fields, dtypes):
+    for tf, typ in zip(fields, types):
         ours = next((n for n, f in by_name.items() if f["nena"].lower() == tf.lower()), None)
         if ours in have:
             f = by_name[ours]
-            v = f"try_cast({ours} AS TIMESTAMP)" if f["type"] == "DATETIME" else ours
-            cols.append((tf, v, f))
+            cols.append((tf, f"try_cast({ours} AS TIMESTAMP)" if f["type"] == "DATETIME" else ours, f))
         else:
-            cols.append((tf, f"NULL::{_sql_type(dt)}", by_name.get(ours)))
+            cols.append((tf, f"NULL::{typ}", by_name.get(ours)))
+    return cols
+
+
+def geometry_sql(geom_type):
+    """SQL for the geometry in the template layer's type ('Point Z', 'MultiPolygon')."""
+    g = "geom"
+    if geom_type.startswith("Multi"):
+        g = f"ST_Multi({g})"
+    if geom_type.endswith(" Z"):
+        g = f"ST_Force3DZ({g}, 0)"
+    return g
+
+
+def _select(c, layer, files, fields, country, dtypes):
+    """The SQL for one layer across the Packages: NENA's fields under NENA's names, geometry as WKB in the
+    template's type, a polygon split at a county seam merged into one."""
+    have = {r[0] for r in c.execute(
+        f"DESCRIBE SELECT * FROM read_parquet({files}, union_by_name = true)").fetchall()}
+    cols = columns(layer, country, have, fields, [_sql_type(d) for d in dtypes])
     where = "WHERE status = 'record'" if layer == "SiteStructureAddressPoint" else ""
     src = f"(SELECT * FROM read_parquet({files}, union_by_name = true) {where})"
     key = SEAM_KEYS.get(layer) if layer.endswith("Polygon") else None
@@ -125,35 +141,47 @@ def _select(c, layer, files, fields, country, dtypes):
     return cols, src
 
 
+def problem_conditions(cols, must=()):
+    """[(field, problem, SQL condition)] a layer is checked on before it is written. must: the template's NOT NULL
+    fields (the agency's own aside, which the report lists as owed)."""
+    doms = nena.domains()
+    out = []
+    for tf, v, f in cols:
+        if tf in must:
+            out.append((tf, "missing_required", f"({v}) IS NULL"))
+        if f is None or v.startswith("NULL") or f["type"] in ("INTEGER", "REAL", "DATETIME"):
+            continue
+        if f.get("length"):
+            out.append((tf, "too_long", f"length({v}::VARCHAR) > {int(f['length'])}"))
+        dom = doms.get(f.get("domain") or "")
+        if isinstance(dom, list) and dom:
+            values = ", ".join(db.quote(str(x)) for x in dom)
+            out.append((tf, "outside_domain", f"{v} IS NOT NULL AND {v}::VARCHAR NOT IN ({values})"))
+    return out
+
+
+def problems_sql(conditions, src):
+    """One query, one scan: (field, problem, n) for every condition some row meets."""
+    counts = ", ".join(f"count(*) FILTER ({cond}) AS c{i}" for i, (_, _, cond) in enumerate(conditions))
+    rows = ", ".join(f"({db.quote(f)}, {db.quote(p)}, c{i})" for i, (f, p, _) in enumerate(conditions))
+    return (f"SELECT u.field, u.problem, u.n FROM (SELECT {counts} FROM {src}) t, "
+            f"LATERAL (VALUES {rows}) u(field, problem, n) WHERE u.n > 0")
+
+
 def check(c, layer, cols, src, must=()):
     """{field: {"too_long": n, "outside_domain": n, "missing_required": n, "examples": [...]}} for one layer, before
-    it is written. must: the template's NOT NULL fields (the agency's own aside, which the report lists as owed)."""
-    doms = nena.domains()
+    it is written."""
+    conditions = problem_conditions(cols, must)
     out = {}
-    for tf, v, f in cols:
-        problems = {}
-        if tf in must:
-            n = c.execute(f"SELECT count(*) FROM {src} WHERE ({v}) IS NULL").fetchall()[0][0]
-            if n:
-                problems["missing_required"] = n
-        if f is None or v.startswith("NULL"):
-            if problems:
-                out[tf] = problems
-            continue
-        if f.get("length") and f["type"] not in ("INTEGER", "REAL", "DATETIME"):
-            n = c.execute(f"SELECT count(*) FROM {src} WHERE length({v}::VARCHAR) > {int(f['length'])}").fetchall()[0][0]
-            if n:
-                problems["too_long"] = n
-        dom = doms.get(f.get("domain") or "")
-        if isinstance(dom, list) and dom and f["type"] not in ("INTEGER", "REAL", "DATETIME"):
-            values = ", ".join(db.quote(str(x)) for x in dom)
-            rows = c.execute(f"SELECT {v}::VARCHAR, count(*) FROM {src} WHERE {v} IS NOT NULL "
-                             f"AND {v}::VARCHAR NOT IN ({values}) GROUP BY 1 ORDER BY 2 DESC").fetchall()
-            if rows:
-                problems["outside_domain"] = sum(n for _, n in rows)
-                problems["examples"] = [x for x, _ in rows[:5]]
-        if problems:
-            out[tf] = problems
+    if not conditions:
+        return out
+    for tf, problem, n in c.execute(problems_sql(conditions, src)).fetchall():
+        out.setdefault(tf, {})[problem] = n
+        if problem == "outside_domain":
+            v = next(v for t, v, _ in cols if t == tf)
+            cond = next(cond for t, p, cond in conditions if (t, p) == (tf, problem))
+            out[tf]["examples"] = [x for x, _ in c.execute(
+                f"SELECT {v}::VARCHAR, count(*) FROM {src} WHERE {cond} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5").fetchall()]
     return out
 
 
@@ -180,13 +208,8 @@ def export(job_dir, out_path, country="US"):
         if problems:
             report["problems"][layer] = problems
         geom = info["geometry_type"]
-        g = "geom"
-        if geom.startswith("Multi"):
-            g = f"ST_Multi({g})"
-        if geom.endswith(" Z"):
-            g = f"ST_Force3DZ({g}, 0)"
         sel = ", ".join(f'{v} AS "{tf}"' for tf, v, _ in cols)
-        t = c.sql(f"SELECT {sel}, ST_AsWKB({g}) AS wkb FROM {src}").to_arrow_table()
+        t = c.sql(f"SELECT {sel}, ST_AsWKB({geometry_sql(geom)}) AS wkb FROM {src}").to_arrow_table()
         n = t.num_rows
         report["layers"][layer] = n
         owed = [tf for tf in AGENCY_FIELDS if tf in info["fields"]]

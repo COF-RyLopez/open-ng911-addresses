@@ -194,8 +194,9 @@ def rcl_before(c, job, updated):
     return fill
 
 
-def build(c, job, jurisdiction, work_dir, loaders, updated):
-    """road_seg, road_gers and rcl on the connection. loaders: gov_roads, tiger_roads, overture_segment."""
+def load(c, job, jurisdiction, work_dir, loaders):
+    """road_seg, every Package's segments: government centerlines, TIGER where a Package has none. loaders: gov_roads,
+    tiger_roads."""
     from .sources import centerlines
     install(c)
     centerlines.create_tables(c)
@@ -206,6 +207,11 @@ def build(c, job, jurisdiction, work_dir, loaders, updated):
     # a TIGER edge can fall in a county that has government roads (ADDRFEAT lists boundary edges in both)
     db.drop(c, "road_seg", "road_source = 'tiger' AND geoid NOT IN (SELECT geoid FROM road_fallback)", RCL,
             "tiger_where_government_roads")
+
+
+def build(c, job, jurisdiction, work_dir, loaders, updated):
+    """road_seg, road_gers and rcl on the connection. loaders: gov_roads, tiger_roads, overture_segment."""
+    load(c, job, jurisdiction, work_dir, loaders)
     loaders["overture_segment"](c, job, jurisdiction, work_dir)
     linked = crosswalk(c)
     assemble_rcl(c, job, updated)
