@@ -7,8 +7,9 @@ A job's Packages as one NENA GeoPackage: every layer written into a copy of NENA
     1. The Packages' GeoParquet layers are read together. A service polygon or municipality the build clipped at a county
        seam (the same agency feature in two Packages) is merged back into one, with the largest piece's fields.
     2. Each NENA field is checked before anything is written: a value longer than the field, or outside its NENA
-       domain, is listed in the report (<out>.report.json) with its count. A value too long for NENA's field stops
-       the export, since the template's checks would reject it; nothing is cut or changed to fit.
+       domain, is listed in the report (<out>.report.json) with its count. A value too long for NENA's field is left
+       empty (too_long_emptied), since the template's checks would reject it; the feature is still written, and
+       nothing is cut or changed to fit.
     3. Agency_ID, ServiceURI and AVcard_URI are the agency's to provide (ADR 0004), and the template makes them NOT
        NULL. In the copy they may be empty; the report lists every layer owing them (decided 2026-11-26).
     4. Any other field NENA requires that a source left empty (an unnamed road's St_Name, a mile marker without its
@@ -141,6 +142,17 @@ def _select(c, layer, files, fields, country, dtypes):
     return cols, src
 
 
+def fitted(v, f):
+    """The value to write: left empty where it is longer than NENA's field."""
+    if _has_length(v, f):
+        return f"CASE WHEN length({v}::VARCHAR) <= {int(f['length'])} THEN {v} END"
+    return v
+
+
+def _has_length(v, f):
+    return bool(f and f.get("length")) and not v.startswith("NULL") and f["type"] not in ("INTEGER", "REAL", "DATETIME")
+
+
 def problem_conditions(cols, must=()):
     """[(field, problem, SQL condition)] a layer is checked on before it is written. must: the template's NOT NULL
     fields (the agency's own aside, which the report lists as owed)."""
@@ -148,11 +160,11 @@ def problem_conditions(cols, must=()):
     out = []
     for tf, v, f in cols:
         if tf in must:
-            out.append((tf, "missing_required", f"({v}) IS NULL"))
+            out.append((tf, "missing_required", f"({fitted(v, f)}) IS NULL"))
         if f is None or v.startswith("NULL") or f["type"] in ("INTEGER", "REAL", "DATETIME"):
             continue
-        if f.get("length"):
-            out.append((tf, "too_long", f"length({v}::VARCHAR) > {int(f['length'])}"))
+        if _has_length(v, f):
+            out.append((tf, "too_long_emptied", f"length({v}::VARCHAR) > {int(f['length'])}"))
         dom = doms.get(f.get("domain") or "")
         if isinstance(dom, list) and dom:
             values = ", ".join(db.quote(str(x)) for x in dom)
@@ -169,7 +181,7 @@ def problems_sql(conditions, src):
 
 
 def check(c, layer, cols, src, must=()):
-    """{field: {"too_long": n, "outside_domain": n, "missing_required": n, "examples": [...]}} for one layer, before
+    """{field: {"too_long_emptied": n, "outside_domain": n, "missing_required": n, "examples": [...]}} for one layer, before
     it is written."""
     conditions = problem_conditions(cols, must)
     out = {}
@@ -208,15 +220,13 @@ def export(job_dir, out_path, country="US"):
         if problems:
             report["problems"][layer] = problems
         geom = info["geometry_type"]
-        sel = ", ".join(f'{v} AS "{tf}"' for tf, v, _ in cols)
+        sel = ", ".join(f'{fitted(v, f)} AS "{tf}"' for tf, v, f in cols)
         t = c.sql(f"SELECT {sel}, ST_AsWKB({geometry_sql(geom)}) AS wkb FROM {src}").to_arrow_table()
         n = t.num_rows
         report["layers"][layer] = n
         owed = [tf for tf in AGENCY_FIELDS if tf in info["fields"]]
         if owed and n:
             report["agency_owed"][layer] = {tf: n for tf in owed}
-        if any(p.get("too_long") for p in problems.values()):
-            continue
         missing = [tf for tf, p in problems.items() if p.get("missing_required")]
         if missing:
             relax(out_path, missing, tables={layer})
@@ -225,10 +235,6 @@ def export(job_dir, out_path, country="US"):
                                 geometry_type=geom, crs="EPSG:4326")
     with open(out_path + ".report.json", "w") as f:
         json.dump(report, f, indent=2)
-    long = {lyr: [f for f, p in ps.items() if p.get("too_long")] for lyr, ps in report["problems"].items()}
-    long = {k: v for k, v in long.items() if v}
-    if long:
-        raise ExportError(f"values too long for NENA's fields, not written: {long} (see {out_path}.report.json)")
     return report
 
 

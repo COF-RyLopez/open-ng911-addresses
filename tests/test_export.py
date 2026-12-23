@@ -55,3 +55,18 @@ def test_missing_required_value_is_left_empty_and_reported(tmp_path, conn):
     assert r["layers"]["RoadCenterLine"] == pyogrio.read_info(gpkg, layer="RoadCenterLine")["features"], "every road"
     assert set(export.required(gpkg, "RoadCenterLine")) == set(export.required(export.TEMPLATE, "RoadCenterLine")) - {"St_Name"}
     assert "DiscrpAgID" in export.required(gpkg, "RoadCenterLine"), "complete fields stay NOT NULL"
+
+
+def test_value_too_long_is_left_empty_and_the_feature_is_written(tmp_path, conn):
+    """One bad postcode must not cost a county its addresses: the value is emptied and counted, never cut."""
+    out = str(tmp_path / "out")
+    build.run("us-vt", out, loaders=fixture_loaders(tmp_path), release=RELEASE, c=conn)
+    job = os.path.join(out, f"release={RELEASE}", "us-vt")
+    points = os.path.join(job, "50001", "site_structure_address_point.parquet")
+    conn.execute(f"COPY (SELECT * REPLACE (CASE WHEN row_number() OVER (ORDER BY status DESC, uid) = 1 THEN '05753-12345' "
+                 f"ELSE post_code END AS post_code) FROM read_parquet('{points}')) TO '{tmp_path}/a.parquet' (FORMAT parquet)")
+    os.replace(tmp_path / "a.parquet", points)
+    gpkg = str(tmp_path / "us-vt.gpkg")
+    r = export.export(job, gpkg)
+    assert r["problems"]["SiteStructureAddressPoint"]["Post_Code"] == {"too_long_emptied": 1}
+    assert r["layers"]["SiteStructureAddressPoint"] == pyogrio.read_info(gpkg, layer="SiteStructureAddressPoint")["features"]

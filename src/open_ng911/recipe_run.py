@@ -7,6 +7,8 @@ against the Package the build wrote.
                                                         # every one of a job of up to FEW
 
 Writes <out>/<geoid>/<layer>.gpkg for each NENA layer with features and <out>/<geoid>/report.json, in the shape of export.py's report.
+The tables are kept in a file under <out>, and DuckDB gets the memory the add-in gives it (MEMORY, THREADS): a county that
+doesn't fit there fails here too.
 It needs only DuckDB and the standard library, and runs on DuckDB 1.5 (the add-in's DuckDB.NET) as well as 2.0.
 """
 import argparse
@@ -19,6 +21,8 @@ from . import db, export
 from .recipe import EACH, GEOID, RECIPE_VERSION, TABLES, UPDATED, WORK, YEAR
 from .sources import arcgis, centerlines
 
+# The add-in's default memory limit, and the threads its runner allows for it (each one needs its own share)
+MEMORY, THREADS = "4GB", 4
 # Live sources are edited between the build and the check: how far apart the two may be
 TOLERANCE = 0.005
 # A job with this many Packages or fewer is checked whole: its counties often come from different Sources
@@ -104,6 +108,13 @@ def run(recipe, geoid, work_dir, c=None):
     """Runs every step for one Package; its layers are then tables on the connection (recipe['layers'])."""
     os.makedirs(work_dir, exist_ok=True)
     c = c or db.connect(s3=False)
+    path = os.path.join(work_dir, "recipe.duckdb")
+    if os.path.exists(path):
+        os.remove(path)
+    c.execute(f"SET memory_limit = '{MEMORY}'")
+    c.execute(f"SET threads = {THREADS}")
+    c.execute(f"ATTACH {db.quote(path)} AS recipe_work (STORAGE_VERSION 'latest')")
+    c.execute("USE recipe_work")
     r = Runner(c, recipe, geoid, work_dir)
     r.steps(recipe["steps"])
     return r
@@ -206,6 +217,7 @@ def main():
         print(f"[{recipe['job']} {geoid}] recipe on DuckDB {r.c.execute('SELECT version()').fetchall()[0][0]}: "
               + ", ".join(f"{k} {n:,}" for k, n in report["layers"].items() if n))
         if a.compare:
+            r.c.execute("RESET memory_limit")  # the comparison is not part of the recipe
             res = compare(r, os.path.join(a.compare, geoid), files)
             print(f"[{recipe['job']} {geoid}] recipe against the Package (built, recipe, different): {res}")
             bad = {k: v for k, v in res.items() if v[2] > TOLERANCE * max(v[0], v[1])}

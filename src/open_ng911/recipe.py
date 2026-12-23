@@ -189,7 +189,7 @@ def output_layers(country):
         src = f"(SELECT * FROM {TABLES[layer]} WHERE geoid = '{GEOID}')"
         owed = [f for f in export.AGENCY_FIELDS if f in fields]
         out.append({"layer": layer, "table": TABLES[layer], "geometry": geom,
-                    "select": "SELECT " + ", ".join(f'{v} AS "{tf}"' for tf, v, _ in cols)
+                    "select": "SELECT " + ", ".join(f'{export.fitted(v, f)} AS "{tf}"' for tf, v, f in cols)
                               + f", {export.geometry_sql(geom)} AS geom FROM {src}",
                     "checks": export.problems_sql(export.problem_conditions(cols, set(must) - set(owed)), src),
                     "agency_fields": owed})

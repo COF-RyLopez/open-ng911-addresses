@@ -158,6 +158,12 @@ def install(c, country="US"):
                      {db.case(f"regexp_extract(upper(trim(u)), '^({units})\\b', 1)", UNIT_TYPES)}""")
     c.execute(f"""CREATE OR REPLACE MACRO nena_unit_value(u) AS nullif(trim(regexp_replace(
                      regexp_replace(upper(trim(u)), '^({units})\\b[.]?', ''), '^ *#? *', '')), '')""")
+    # a ZIP+4 ('93245-9487') in one field: NENA has Post_Code (7 characters) and PostCodeEx for its two parts
+    zip4 = r"'^\s*[0-9]{5}\s*-\s*[0-9]{4}\s*$'"
+    c.execute(f"""CREATE OR REPLACE MACRO nena_zip5(z) AS
+                     CASE WHEN regexp_matches(z, {zip4}) THEN trim(z)[1:5] ELSE z END""")
+    c.execute(f"""CREATE OR REPLACE MACRO nena_zip4(z) AS
+                     CASE WHEN regexp_matches(z, {zip4}) THEN nullif(trim(z)[-4:], '0000') END""")
     c.execute("""CREATE OR REPLACE MACRO nena_st_name(n, pre_raw) AS
                      CASE WHEN pre_raw IS NULL THEN n ELSE trim(n[length(pre_raw) + 1:]) END""")
 
