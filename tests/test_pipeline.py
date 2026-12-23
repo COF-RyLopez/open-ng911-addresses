@@ -7,7 +7,7 @@ import duckdb
 from vt_fixtures import FIXTURES, OVERTURE, fixture_loaders
 
 from open_ng911 import build, fieldmap, ids, nena, registry, street, validate
-from open_ng911.sources import openaddresses
+from open_ng911.sources import centerlines, openaddresses
 
 RELEASE = "2026-11-18.0"
 
@@ -232,6 +232,25 @@ def test_road_centerlines(tmp_path, conn):
     assert [(x["source_key"], x["license_status"], x["source_date"]) for x in rc["sources"]] == [
         ("tiger-addrfeat-2025", "open", "TIGER/Line 2025")]
     assert s["by_package"]["us-vt-50003"]["road_source"] == "tiger"
+
+
+def test_segments_on_one_line_are_all_kept(conn, vt, tmp_path):
+    """A county that draws a road once per name: each segment stays, with a UID of its own; a true copy is counted."""
+    _, jur = vt
+    street.install(conn)
+    nena.install(conn)
+    fieldmap.install(conn)
+    centerlines.create_tables(conn)
+    line = json.dumps({"type": "LineString", "coordinates": [[-73.1, 44.1], [-73.09, 44.1]]})
+    other = json.dumps({"type": "LineString", "coordinates": [[-73.1, 44.2], [-73.09, 44.2]]})
+    rows = [("HIGHWAY 198", 0, line), ("LACEY BLVD", 101, line), ("LACEY BLVD", 101, line), ("OAK ST", 1, other)]
+    path = tmp_path / "roads.ndjson"
+    path.write_text("".join(json.dumps({"p": {"NAME": n, "LF": f}, "g": g}) + "\n" for n, f, g in rows))
+    source = dataclasses.replace(jur.sources_for("centerlines")[0], nena={})
+    centerlines.insert_government(conn, source, str(path), {"name": "NAME", "addr_from_left": "LF"}, False)
+    got = conn.execute("SELECT street, uid FROM road_seg ORDER BY 1").fetchall()
+    assert [r[0] for r in got] == ["HIGHWAY 198", "LACEY BLVD", "OAK ST"] and len({r[1] for r in got}) == 3
+    assert conn.execute("SELECT reason, n FROM feature_dropped").fetchall() == [("duplicate", 1)]
 
 
 def test_government_roads_only_where_their_source_covers(tmp_path, conn, monkeypatch):

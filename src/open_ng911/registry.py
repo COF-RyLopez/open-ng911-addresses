@@ -127,6 +127,13 @@ class Jurisdiction:
         return [s for s in self.sources if s.layer == layer]
 
 
+def covered_sql(sources, source_key, geoid):
+    """Whether a feature's Package is one its Source covers (`covers`), over a source key and a GEOID column."""
+    lit = lambda v: "'" + v.replace("'", "''") + "'"
+    return " OR ".join(f"({source_key} = {lit(s.key)}" + (")" if s.covers == "*" else
+                       f" AND {geoid} IN ({', '.join(map(lit, s.covers))}))") for s in sources) or "false"
+
+
 def jobs(registry_dir=REGISTRY_DIR):
     with open(os.path.join(registry_dir, "jobs.toml"), "rb") as f:
         return [Job(**j) for j in tomllib.load(f)["job"]]

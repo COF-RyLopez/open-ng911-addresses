@@ -68,6 +68,7 @@ prototype is `COF-RyLopez/ng911-pipeline` (ADR 0008).
   through `db.drop` (or, for a feature that reached no Package, `layers.build`'s count), which records layer,
   Source and reason in `feature_dropped`; job.json reports it as `features_dropped`. A new filter is a new
   `db.drop` reason, never a bare `DELETE` or `WHERE`.
+  Segments sharing an ID or a line are all kept, each with its own UID; only a true copy is dropped (`duplicate`).
 - **Map what the Source publishes, from its own fields.** A jurisdiction's differences are its registry file's
   `nena` tables, never code. A value that doesn't fit the NENA field is left empty and counted, never guessed.
   Never mapped (registry.validate refuses them): NGUID, RCL_NGUID and DiscrpAgID (ours until opt-in; the agency's

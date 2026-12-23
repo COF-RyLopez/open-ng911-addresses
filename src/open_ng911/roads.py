@@ -23,14 +23,10 @@ and a `road_centerline` section in manifest.json naming every road source with i
 import math
 import os
 
-from . import coverage, db, fieldmap, nena
+from . import coverage, db, fieldmap, nena, registry
 
 ROAD_MATCH_M = 20.0  # how far an Overture segment may sit from the government line and still run along it
 MAX_ANGLE = 30.0     # degrees between the two shared stretches: more is a road crossing, not running along
-
-
-def _sources_covering(jurisdiction):
-    return {s.key: s for s in jurisdiction.sources_for("centerlines")}
 
 
 def install(c):
@@ -49,13 +45,7 @@ def assign_packages(c, jurisdiction):
         LEFT JOIN package_area p ON ST_Intersects(p.geom, road_midpoint(s.geom))
         QUALIFY row_number() OVER (PARTITION BY s.uid ORDER BY p.geoid) = 1""")
     db.drop(c, "road_seg", "geoid IS NULL", RCL, "outside_packages")
-    covered = []
-    for key, s in _sources_covering(jurisdiction).items():
-        if s.covers != "*":
-            covered.append(f"(source_key = '{key}' AND geoid IN ({', '.join(repr(g) for g in s.covers)}))")
-        else:
-            covered.append(f"source_key = '{key}'")
-    keep = " OR ".join(covered) or "false"
+    keep = registry.covered_sql(jurisdiction.sources_for("centerlines"), "source_key", "geoid")
     db.drop(c, "road_seg", f"road_source = 'government' AND NOT ({keep})", RCL, "outside_source_coverage")
     c.execute("""CREATE OR REPLACE TABLE road_fallback AS
         SELECT geoid FROM package_area

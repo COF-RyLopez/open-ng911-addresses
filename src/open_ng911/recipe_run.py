@@ -154,6 +154,12 @@ def compare(r, package_dir, files):
             out[lyr["layer"]] = (0, n, n)
             continue
         built = f"SELECT * FROM read_parquet({db.quote(path)})" + (" WHERE status = 'record'" if table == "ssap" else "")
+        if table == "a3_polygon":
+            # a sliver of the next county's city is in the Package only because a Gap-fill candidate falls in it, and a
+            # recipe has none
+            ssap = f"read_parquet({db.quote(os.path.join(package_dir, files['ssap'] + '.parquet'))})"
+            built += (f" WHERE a3 IN (SELECT a3 FROM ({mine})) OR a3 IN (SELECT a3 FROM {ssap} WHERE status = 'record') "
+                      f"OR a3 NOT IN (SELECT a3 FROM {ssap} WHERE a3 IS NOT NULL)")
         have = [{d[0]: d[1] for d in r.c.execute(f"DESCRIBE {q}").fetchall()} for q in (built, mine)]
         # not the build's own columns: Overture's IDs and match, and dates set when a layer is built
         skip = {"geom", "geoid", "dateupdate", "gers_id", "gers_rcl_share", "match_distance_m", "street_key_match", "longitude", "latitude"}
@@ -170,10 +176,11 @@ def compare(r, package_dir, files):
                 print(f"  {lyr['layer']}: {moved:,} points in another place")
         out[lyr["layer"]] = (total, n, max(only) + moved)
         if only != [0, 0]:  # counts only: the logs are public, and a Source's licence may be unknown
-            names = [x for x in have[0] if x in have[1] and x not in skip and x != "uid"]
+            key = "uid" if "uid" in have[1] else "nguid"  # the boundary layers have no uid
+            names = [x for x in have[0] if x in have[1] and x not in skip and x != key]
             differ = r.c.execute(f"SELECT {', '.join(f'count(*) FILTER (a.{x} IS DISTINCT FROM b.{x})' for x in names)}, "
-                                 f"count(*) FILTER (b.uid IS NULL), count(*) FILTER (a.uid IS NULL) "
-                                 f"FROM ({a}) a FULL JOIN ({b}) b USING (uid)").fetchall()[0]
+                                 f"count(*) FILTER (b.{key} IS NULL), count(*) FILTER (a.{key} IS NULL) "
+                                 f"FROM ({a}) a FULL JOIN ({b}) b USING ({key})").fetchall()[0]
             print(f"  {lyr['layer']}: only in the Package {differ[-2]:,}, only in the recipe {differ[-1]:,}; rows differing by "
                   f"field: { {x: k for x, k in zip(names, differ) if k > differ[-1] + differ[-2]} }")
     return out

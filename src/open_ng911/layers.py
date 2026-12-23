@@ -157,22 +157,25 @@ def build(c, job, jurisdiction, updated):
             value["serviceurn"] = f"coalesce(f.n_serviceurn, '{SERVICE_URN[key]}')"
         cols = ", ".join(f"{value.get(f['name'], 'f.n_' + f['name'])} AS {f['name']}"
                          for f in nena.layer_fields(layer, country))
+        # only in the Packages its Source covers: a neighbour's zone lapping over the county line isn't the county's
+        covered = registry.covered_sql(jurisdiction.sources_for(key), "l.source_key", "p.geoid")
         if key in POINTS:
             placed = f"""SELECT l.*, p.geoid, agency_uid(l.source_key, l.source_id) AS uid, l.geom AS g
-                FROM lf_{key} l JOIN package_area p ON ST_Intersects(p.geom, l.geom)
+                FROM lf_{key} l JOIN package_area p ON ST_Intersects(p.geom, l.geom) AND ({covered})
                 QUALIFY row_number() OVER (PARTITION BY l.source_key, l.source_id ORDER BY p.geoid) = 1"""
         else:
             # cut to each Package; the UID names the Package too, since one source polygon can be in several
             placed = f"""SELECT * FROM (
                 SELECT l.*, p.geoid, agency_uid(l.source_key, l.source_id || '|' || p.geoid) AS uid,
                        ST_CollectionExtract(ST_Intersection(ST_MakeValid(l.geom), p.geom), 3) AS g
-                FROM lf_{key} l JOIN package_area p ON ST_Intersects(p.geom, l.geom)) WHERE NOT ST_IsEmpty(g)"""
+                FROM lf_{key} l JOIN package_area p ON ST_Intersects(p.geom, l.geom) AND ({covered}))
+                WHERE NOT ST_IsEmpty(g)"""
         c.execute(f"""CREATE OR REPLACE TABLE {table} AS
             WITH f AS ({placed})
             SELECT f.uid, f.source_key AS source, f.source_id, {lic_case} AS source_license, {cols}, f.geoid,
                    f.g AS geom
             FROM f JOIN package_domain d USING (geoid)""")
-        # a source feature that reached no Package (outside them all), or a point sharing its ID with another
+        # a source feature that reached no Package its Source covers, or a point sharing its ID with another
         db.create_dropped(c, replace=False)
         c.execute(f"""INSERT INTO {db.DROPPED}
             SELECT '{layer}', source_key, CASE WHEN placed THEN 'duplicate_id' ELSE 'outside_packages' END, count(*)

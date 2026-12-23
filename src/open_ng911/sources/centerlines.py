@@ -105,13 +105,23 @@ def insert_government(c, source, path, conform, has_id):
     db.drop(c, "_gov", "_excluded", RCL, "excluded_by_registry", key)
     db.drop(c, "_gov", "geom IS NULL OR ST_GeometryType(geom) NOT IN ('LINESTRING', 'MULTILINESTRING') "
                        "OR ST_IsEmpty(geom)", RCL, "not_a_line", key)
+    # What makes the UID: the agency's own segment ID, or without one the segment's geometry (stable only while the
+    # segment is unedited). One ID or one line can carry two segments (Kings County draws a road once per name), and
+    # then the rest of the segment is added; the same segment published twice is counted once.
+    attrs = ", ".join(f"coalesce({x}::VARCHAR, '')" for x in
+                      ("street", "from_l", "to_l", "from_r", "to_r", "zip_l", "zip_r", "cls"))
+    c.execute(f"""CREATE OR REPLACE TEMP TABLE _gov AS
+        WITH k AS (SELECT *, md5(ST_AsWKB(geom)::VARCHAR) AS shape FROM _gov),
+        f AS (SELECT *, coalesce(source_id, shape) AS id, concat_ws('|', shape, {attrs}) AS whole FROM k)
+        SELECT * EXCLUDE (id, whole, shape),
+               CASE WHEN count(DISTINCT whole) OVER (PARTITION BY id) = 1 THEN id ELSE id || '|' || whole END AS uid_id,
+               row_number() OVER (PARTITION BY id, whole ORDER BY {", ".join(ncols)}) > 1 AS _copy
+        FROM f""")
+    db.drop(c, "_gov", "_copy", RCL, "duplicate", key)
     fieldmap.record(c, "_gov", source, RCL, country)
     insert = INSERT[:-1] + ", " + ", ".join(ncols) + ")"
     c.execute(f"""{insert}
-        SELECT '{source.key}', 'government', source_id,
-               -- the agency's own segment ID makes the UID; without one, the segment's own geometry (stable
-               -- only while the segment is unedited)
-               agency_uid('{source.key}', coalesce(source_id, md5(ST_AsWKB(geom)::VARCHAR))),
+        SELECT '{source.key}', 'government', source_id, agency_uid('{source.key}', uid_id),
                street, from_l, to_l, from_r, to_r, zip_l, zip_r,
                {db.case('cls', OA_CLASS, "CASE WHEN cls LIKE '%\\_link' ESCAPE '\\' THEN 'Ramp' ELSE 'Local' END")},
                CASE ow WHEN 'yes' THEN 'FT' WHEN 'reverse' THEN 'TF' WHEN 'no' THEN 'B' END,
