@@ -15,11 +15,13 @@ import re
 import sys
 
 from . import db, export
-from .recipe import GEOID, RECIPE_VERSION, TABLES, UPDATED, WORK, YEAR
+from .recipe import EACH, GEOID, RECIPE_VERSION, TABLES, UPDATED, WORK, YEAR
 from .sources import arcgis, centerlines
 
 # Live sources are edited between the build and the check: how far apart the two may be
 TOLERANCE = 0.005
+# Coordinates are written to 7 decimals (1 cm), and the last one can round either way between two reads or DuckDB versions
+SAME_PLACE = 0.0000015
 
 
 def _layer_url(url):
@@ -57,6 +59,10 @@ class Runner:
                 self.extent = self.c.execute(self.text(step["extent"], sql=True)).fetchall()[0]
             elif "when" in step:
                 if self.c.execute(self.text(step["when"], sql=True)).fetchall()[0][0]:
+                    self.steps(step["steps"])
+            elif "each" in step:
+                for value, in self.c.execute(self.text(step["each"], sql=True)).fetchall():
+                    self.tokens[EACH] = value
                     self.steps(step["steps"])
             elif "download" in step:
                 if not self.download(step["download"]):
@@ -145,12 +151,19 @@ def compare(r, package_dir, files):
         built = f"SELECT * FROM read_parquet({db.quote(path)})" + (" WHERE status = 'record'" if table == "ssap" else "")
         have = [{d[0]: d[1] for d in r.c.execute(f"DESCRIBE {q}").fetchall()} for q in (built, mine)]
         # not the build's own columns: Overture's IDs and match, and dates set when a layer is built
-        skip = {"geom", "geoid", "dateupdate", "gers_id", "gers_rcl_share", "match_distance_m", "street_key_match"}
+        skip = {"geom", "geoid", "dateupdate", "gers_id", "gers_rcl_share", "match_distance_m", "street_key_match", "longitude", "latitude"}
         cols = ", ".join(f"{x}::VARCHAR AS {x}" for x in have[0] if x in have[1] and x not in skip)
         a, b = f"SELECT {cols} FROM ({built})", f"SELECT {cols} FROM ({mine})"
         total = r.c.execute(f"SELECT count(*) FROM ({built})").fetchall()[0][0]
         only = [r.c.execute(f"SELECT count(*) FROM (({x}) EXCEPT ALL ({y}))").fetchall()[0][0] for x, y in ((a, b), (b, a))]
-        out[lyr["layer"]] = (total, n, max(only))
+        moved = 0
+        if "longitude" in have[1]:
+            moved = r.c.execute(f"SELECT count(*) FROM ({built}) a JOIN ({mine}) b USING (uid) WHERE NOT coalesce("
+                                f"abs(a.longitude - b.longitude) < {SAME_PLACE} AND abs(a.latitude - b.latitude) < {SAME_PLACE}, "
+                                f"false)").fetchall()[0][0]
+            if moved:
+                print(f"  {lyr['layer']}: {moved:,} points in another place")
+        out[lyr["layer"]] = (total, n, max(only) + moved)
         if only != [0, 0]:  # counts only: the logs are public, and a Source's licence may be unknown
             names = [x for x in have[0] if x in have[1] and x not in skip and x != "uid"]
             differ = r.c.execute(f"SELECT {', '.join(f'count(*) FILTER (a.{x} IS DISTINCT FROM b.{x})' for x in names)}, "

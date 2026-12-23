@@ -23,11 +23,12 @@ Steps, run in order on one DuckDB connection with the spatial extension (recipe_
         '{layer:<name>}' in the url is the id of the layer with that name in the service's own list.
     {"extent": "<sql>"}     xmin, ymin, xmax, ymax of the area to clip the fetches after it to
     {"when": "<sql>", "steps": [...]}    only if the query's one value is true
+    {"each": "<sql>", "steps": [...]}    once per row, its one value as @@EACH@@
     {"download": {url, path, years, note}}     a zip, for the newest of the last `years` years that has it (sets @@YEAR@@);
                                          note: what to tell the user then. None: skip the rest of the group, say so
 
 Tokens the runner replaces everywhere: @@WORK@@ (a folder, forward slashes), @@GEOID@@ (the Package), @@UPDATED@@ (now,
-UTC), @@YEAR@@.
+UTC), @@YEAR@@, @@EACH@@.
 """
 import argparse
 import contextlib
@@ -42,10 +43,12 @@ from . import boundaries, build, export, fieldmap, ids, layers, nena, package, r
 from .sources import arcgis, centerlines, openaddresses, statcan, tiger
 
 RECIPE_VERSION = 1
-WORK, GEOID, UPDATED, YEAR = "@@WORK@@", "@@GEOID@@", "@@UPDATED@@", "@@YEAR@@"
+WORK, GEOID, UPDATED, YEAR, EACH = "@@WORK@@", "@@GEOID@@", "@@UPDATED@@", "@@YEAR@@", "@@EACH@@"
 # How far past the Package the Sources are read: build.prepare gives a point up to 0.01 degrees outside every Package to
 # the nearest one, so the points around the edge have to be there to go to the right county
 MARGIN = 0.012
+# Two counties this close (degrees, about 10 m) share a line; TIGERweb's generalized edges may not quite meet
+TOUCHING = 0.0001
 # NENA layer -> the build's table
 TABLES = {"SiteStructureAddressPoint": "ssap", "RoadCenterLine": "rcl", "A2Polygon": "a2_polygon", "A3Polygon": "a3_polygon",
           **{registry.NENA_LAYER[k]: t for k, t in layers.TABLE.items()}}
@@ -130,19 +133,24 @@ def _literal(v):
 
 
 def _tiger_roads(c, job, jurisdiction, work_dir):
-    """centerlines.load_tiger for the one Package, decided when the recipe runs."""
+    """centerlines.load_tiger for the one Package, decided when the recipe runs. Its neighbours' files are read too: a
+    county line edge can be in the other county's ADDRFEAT alone, and roads.py gives it to the county of its midpoint."""
     if not registry.country(job).tiger_roads:
         return
     outer, c.steps = c.steps, []
-    zip_path = f"{work_dir}/tl_{YEAR}_{GEOID}_addrfeat.zip"
-    c.steps.append({"download": {"url": centerlines.TIGER_ADDRFEAT.format(year=YEAR, county=GEOID), "path": zip_path,
+    zip_path = f"{work_dir}/tl_{YEAR}_{EACH}_addrfeat.zip"
+    c.steps.append({"download": {"url": centerlines.TIGER_ADDRFEAT.format(year=YEAR, county=EACH), "path": zip_path,
                                  "years": len(centerlines.tiger_vintages()),
                                  "note": "No agency road centerlines cover this area, so its roads are the Census "
                                          "Bureau's TIGER address-range roads."}})
-    centerlines.insert_tiger(c, f"/vsizip/{zip_path}/tl_{YEAR}_{GEOID}_addrfeat.shp", YEAR)
+    centerlines.insert_tiger(c, f"/vsizip/{zip_path}/tl_{YEAR}_{EACH}_addrfeat.shp", YEAR)
+    c.execute(f"DELETE FROM road_source_meta WHERE source_key = 'tiger-addrfeat-{YEAR}'")  # one row, not one a county
     centerlines.add_meta(c, {"source_key": f"tiger-addrfeat-{YEAR}", "road_source": "tiger", "license_status": "open",
                              "agency": "U.S. Census Bureau (TIGER/Line address range features)"})
-    outer.append({"when": f"SELECT count(*) > 0 FROM road_fallback WHERE geoid = '{GEOID}'", "steps": c.steps})
+    near = (f"SELECT b.geoid FROM package_area a JOIN package_area b ON ST_DWithin(a.geom, b.geom, {TOUCHING}) "
+            f"WHERE a.geoid = '{GEOID}' AND b.geoid IN (SELECT geoid FROM road_fallback) ORDER BY b.geoid <> a.geoid, b.geoid")
+    outer.append({"when": f"SELECT count(*) > 0 FROM road_fallback WHERE geoid = '{GEOID}'",
+                  "steps": [{"each": near, "steps": c.steps}]})
     c.steps = outer
 
 

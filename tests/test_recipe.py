@@ -131,7 +131,7 @@ def test_recipe_text(offline):
     """What a recipe says without running it: no agency data, no Overture read, only known tokens, licences."""
     r = recipe.compile("us-vt")
     text = json.dumps(r)
-    assert set(re.findall(r"@@\w+@@", text)) == {"@@WORK@@", "@@GEOID@@", "@@UPDATED@@", "@@YEAR@@"}
+    assert set(re.findall(r"@@\w+@@", text)) == {"@@WORK@@", "@@GEOID@@", "@@UPDATED@@", "@@YEAR@@", "@@EACH@@"}
     assert "overturemaps" not in text and "s3://" not in text
     assert arcgis.RECORDER is None
     assert {s["key"]: s["license_status"] for s in r["sources"]}["us-vt-e911-esite"]
