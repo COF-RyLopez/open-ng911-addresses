@@ -44,6 +44,11 @@ check, never geometry or names to copy. Built only for an opted-in **Package**, 
 and kept apart from the **Records** and the public catalogue because of its license.
 _Avoid_: OSM fixes
 
+**Recipe**:
+The reads and SQL that build one **Package**'s **Records** for a job, as a JSON file with no agency data in it, for
+another program (the ArcGIS Pro add-in) to run itself.
+_Avoid_: export, bundle, script
+
 **Address UID**:
 The one stable identifier of a real-world address across sources and Overture releases: the **Source
 agency**'s own ID where it has one. NGUIDs are built from it; Overture GERS IDs hang off it.

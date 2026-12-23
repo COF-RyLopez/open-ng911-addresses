@@ -172,7 +172,7 @@ def conform_sql(spec, env=None):
     mph_to_kph. A pattern our regex engine (RE2) can't run, or an unknown function, is left empty and named in the
     build log."""
     sql = _conform(spec, env or {})
-    return "NULL" if sql is None else f"nullif(trim({sql}), '')"
+    return "NULL::VARCHAR" if sql is None else f"nullif(trim({sql}), '')"
 
 
 def _raw(name, env):
@@ -272,6 +272,13 @@ def _format(spec, env):
     return f"CASE WHEN {_any(added)} THEN concat({', '.join(pieces)}, {db.quote(fmt[idx:])}) ELSE '' END"
 
 
+def excluded_sql(source):
+    """Whether a feature is one the registry's `exclude` leaves out, over the JSON properties column p."""
+    ex = source.exclude
+    return (f"coalesce(p->>{db.quote(ex['field'])}, '') IN ({', '.join(db.quote(v) for v in ex['values'])})"
+            if ex else "false")
+
+
 def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
     """agency_addr from an NDJSON of features (arcgis.fetch's format) and the layer's conform mapping.
 
@@ -281,6 +288,7 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
         not_point          the geometry isn't a point
         no_street          no street name: a NENA SSAP needs at least the street (a number is optional, so
                            un-numbered sites such as call boxes on a named road stay)
+        excluded_by_registry  the registry's `exclude`: an address the agency marks as no longer in use
         excluded_site_type the registry's exclude_site_types (only for points that aren't addressed sites)
         duplicate          the same ID, address and location published twice
     Rows that share an ID but differ (another unit, another point) are all kept; their Address UID is made
@@ -293,7 +301,7 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
     native = ", ".join(fieldmap.native_columns(source, layer, country))
     excluded = ", ".join(db.quote(t) for t in source.exclude_site_types) or "NULL"
     site_type = conform_sql(conform.get("addrtype"))
-    sid = f"nullif(trim(p->>'{source.id_field}'), '')" if has_id else "NULL"
+    sid = f"nullif(trim(p->>'{source.id_field}'), '')" if has_id else "NULL::VARCHAR"
     c.execute(f"""CREATE OR REPLACE TABLE agency_raw AS
             SELECT {sid} AS source_id,
                    -- a house number stored as a double ('427.0', PEI) is the integer it holds
@@ -303,10 +311,11 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
                    {conform_sql(conform.get('city'))} AS city,
                    {conform_sql(conform.get('postcode'))} AS postcode,
                    upper({site_type}) AS site_type,
-                   ST_GeomFromGeoJSON(g) AS geom{raw}
+                   {excluded_sql(source)} AS _excluded, ST_GeomFromGeoJSON(g) AS geom{raw}
             FROM read_json('{path}', columns = {{p: 'JSON', g: 'VARCHAR'}})""")
     c.execute(f"""CREATE OR REPLACE TABLE agency_raw AS SELECT *, {native},
             CASE WHEN ST_GeometryType(geom) <> 'POINT' THEN 'not_point'
+                 WHEN _excluded THEN 'excluded_by_registry'
                  WHEN street IS NULL THEN 'no_street'
                  WHEN site_type IN ({excluded}) THEN 'excluded_site_type' END AS drop_reason,
             -- ST_X/ST_Y only on points: a polygon is dropped above, and must not stop the build (Wyoming's parcels)
@@ -333,11 +342,14 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
         SELECT '{source.key}' AS source_key, drop_reason AS reason, site_type, count(*) AS n
         FROM agency_raw WHERE drop_reason IS NOT NULL GROUP BY ALL""")
     if dupes:
+        # copies can differ in the fields that don't make the UID (a ZIP+4 on one only): the same one is kept every time
+        order = "source_id, " + ", ".join(f"{x} NULLS LAST" for x in
+                                          ["city", "postcode", "site_type", *fieldmap.column_names(layer, country)])
         c.execute(f"""INSERT INTO agency_dropped
             SELECT '{source.key}', 'duplicate', site_type, count(*) FROM (SELECT site_type FROM agency_addr
-                QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY source_id) > 1) GROUP BY ALL""")
+                QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY {order}) > 1) GROUP BY ALL""")
         c.execute("CREATE OR REPLACE TABLE agency_addr AS SELECT * FROM agency_addr "
-                  "QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY source_id) = 1")
+                  f"QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY {order}) = 1")
     if no_geometry:
         c.execute(f"INSERT INTO agency_dropped VALUES ('{source.key}', 'no_geometry', NULL, {int(no_geometry)})")
     # kept for the build summary's excluded-site-type view

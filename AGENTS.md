@@ -41,6 +41,11 @@ prototype is `COF-RyLopez/ng911-pipeline` (ADR 0008).
 - `scenarios.py` why duplicate_address, rcl_agreement and range_overlap fail, read back against the Source's own
   fields (the fetched NDJSON in the work dir, joined on id_field): job.json `scenarios`, one line at the end of each
   CI build log. Log every new pattern in `docs/standards/source-scenarios.md` and gbrain `sim/problems/`.
+- `recipe.py` one JSON per job that another program can run for one Package (ADR 0012): the build's own functions run
+  against a recorder. `recipe_run.py` is the reference runner; CI runs it on DuckDB 1.5 against each built Package.
+  So a build step up to the NENA layers stays SQL: a choice made in Python from a query's answer isn't recorded
+  (`if n:` around a statement that does nothing on n = 0 is fine), and no Python UDFs. Write `NULL::VARCHAR`, not a
+  bare `NULL`, for a column: DuckDB 1.5 makes it an INTEGER.
 - `street.py` street parse + `street_key` (both sides of every match use it), `nena/` registry words and the
   vendored NENA-STA-006.3 and CLDXF-CA domains, `matcher.py` Record ↔ Overture pairing, `ids.py` Address UID
   and NGUID, `lineage.py` the ledger that carries UIDs across Overture releases, `package.py` writes every
@@ -57,12 +62,13 @@ prototype is `COF-RyLopez/ng911-pipeline` (ADR 0008).
   copies of a step, no second helper for something `db.py` or `arcgis.py` already does.
 - **Keep every addressed site.** A NENA SSAP is any addressed site: public phones, call boxes, towers and
   un-numbered sites on a named road all stay. A point is dropped only for a reason `openaddresses.create_agency_addr`
-  names (no geometry, not a point, no street, a true duplicate, outside every Package, or the registry's
-  `exclude_site_types`), and every drop is counted in job.json `agency_points_dropped`.
+  names (no geometry, not a point, no street, a true duplicate, outside every Package, the registry's
+  `exclude_site_types`, or its `exclude` for addresses the agency itself marks as no longer in use), and every drop is counted in job.json `agency_points_dropped`.
 - **Nothing leaves any other layer uncounted either.** Road segments and the other NENA layers' features go only
   through `db.drop` (or, for a feature that reached no Package, `layers.build`'s count), which records layer,
   Source and reason in `feature_dropped`; job.json reports it as `features_dropped`. A new filter is a new
   `db.drop` reason, never a bare `DELETE` or `WHERE`.
+  Segments sharing an ID or a line are all kept, each with its own UID; only a true copy is dropped (`duplicate`).
 - **Map what the Source publishes, from its own fields.** A jurisdiction's differences are its registry file's
   `nena` tables, never code. A value that doesn't fit the NENA field is left empty and counted, never guessed.
   Never mapped (registry.validate refuses them): NGUID, RCL_NGUID and DiscrpAgID (ours until opt-in; the agency's

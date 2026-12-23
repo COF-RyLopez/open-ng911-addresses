@@ -103,7 +103,7 @@ SSAP_DERIVED = {
     **{p: "OpenAddresses street, parsed (street.py)" for p in ("st_predir", "st_pretyp", "st_name", "st_postyp",
                                                                "st_posdir")},
     "unit": "OpenAddresses unit", "unitpretyp": "OpenAddresses unit, split", "unitvalue": "OpenAddresses unit, split",
-    "post_comm": "OpenAddresses city", "post_code": "OpenAddresses postcode",
+    "post_comm": "OpenAddresses city", "post_code": "OpenAddresses postcode", "postcodeex": "OpenAddresses postcode, where it is a ZIP+4",
     "placement": "'Unknown' where the Source states no method",
     "longitude": "the point", "latitude": "the point",
 }
@@ -137,7 +137,8 @@ def assemble_ssap(c, job, jurisdiction, updated, table="ssap", native=True):
         "unitpretyp": f"CASE WHEN {own_unit} THEN y.n_unitpretyp ELSE nena_unit_type(coalesce(y.n_unit, y.unit)) END",
         "unitvalue": f"CASE WHEN {own_unit} THEN y.n_unitvalue ELSE nena_unit_value(coalesce(y.n_unit, y.unit)) END",
         "post_comm": "coalesce(y.n_post_comm, upper(y.city))",
-        "post_code": "coalesce(y.n_post_code, y.postcode)",
+        "post_code": "nena_zip5(coalesce(y.n_post_code, y.postcode))",
+        "postcodeex": "coalesce(y.n_postcodeex, nena_zip4(coalesce(y.n_post_code, y.postcode)))",
         "placement": "coalesce(y.n_placement, 'Unknown')",
         "longitude": "round(ST_X(y.geom), 7)", "latitude": "round(ST_Y(y.geom), 7)",
     }

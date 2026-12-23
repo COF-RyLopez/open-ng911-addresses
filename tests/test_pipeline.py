@@ -7,7 +7,7 @@ import duckdb
 from vt_fixtures import FIXTURES, OVERTURE, fixture_loaders
 
 from open_ng911 import build, fieldmap, ids, nena, registry, street, validate
-from open_ng911.sources import openaddresses
+from open_ng911.sources import centerlines, openaddresses
 
 RELEASE = "2026-11-18.0"
 
@@ -106,6 +106,21 @@ def test_exclude_site_types_drops_and_counts(conn, vt):
     openaddresses.create_agency_addr(conn, source, os.path.join(FIXTURES, "vt_agency_points.ndjson"), conform, True)
     assert conn.execute("SELECT site_type, n FROM agency_excluded").fetchall() == [("PUBLIC TELEPHONE", 1)]
     assert conn.execute("SELECT count(*) FROM agency_addr WHERE source_id = '1005'").fetchall()[0][0] == 0
+
+
+def test_addresses_the_agency_retired_are_excluded_and_counted(conn, vt):
+    _, jur = vt
+    street.install(conn)
+    nena.install(conn)
+    fieldmap.install(conn)
+    path = os.path.join(FIXTURES, "vt_agency_points.ndjson")
+    conform = {"number": "Add_Number", "street": ["St_PreDir", "St_PreTyp", "St_Name", "St_PosTyp", "St_PosDir"]}
+    openaddresses.create_agency_addr(conn, jur.sources[0], path, conform, True)
+    before = conn.execute("SELECT count(*) FROM agency_addr").fetchall()[0][0]
+    source = dataclasses.replace(jur.sources[0], exclude={"field": "SITETYPE", "values": ["PUBLIC TELEPHONE"]})
+    openaddresses.create_agency_addr(conn, source, path, conform, True)
+    assert conn.execute("SELECT n FROM agency_dropped WHERE reason = 'excluded_by_registry'").fetchall() == [(1,)]
+    assert conn.execute("SELECT count(*) FROM agency_addr").fetchall()[0][0] == before - 1
 
 
 def test_a_polygon_in_an_address_layer_is_dropped_not_fatal(conn, vt, tmp_path):
@@ -217,6 +232,25 @@ def test_road_centerlines(tmp_path, conn):
     assert [(x["source_key"], x["license_status"], x["source_date"]) for x in rc["sources"]] == [
         ("tiger-addrfeat-2025", "open", "TIGER/Line 2025")]
     assert s["by_package"]["us-vt-50003"]["road_source"] == "tiger"
+
+
+def test_segments_on_one_line_are_all_kept(conn, vt, tmp_path):
+    """A county that draws a road once per name: each segment stays, with a UID of its own; a true copy is counted."""
+    _, jur = vt
+    street.install(conn)
+    nena.install(conn)
+    fieldmap.install(conn)
+    centerlines.create_tables(conn)
+    line = json.dumps({"type": "LineString", "coordinates": [[-73.1, 44.1], [-73.09, 44.1]]})
+    other = json.dumps({"type": "LineString", "coordinates": [[-73.1, 44.2], [-73.09, 44.2]]})
+    rows = [("HIGHWAY 198", 0, line), ("LACEY BLVD", 101, line), ("LACEY BLVD", 101, line), ("OAK ST", 1, other)]
+    path = tmp_path / "roads.ndjson"
+    path.write_text("".join(json.dumps({"p": {"NAME": n, "LF": f}, "g": g}) + "\n" for n, f, g in rows))
+    source = dataclasses.replace(jur.sources_for("centerlines")[0], nena={})
+    centerlines.insert_government(conn, source, str(path), {"name": "NAME", "addr_from_left": "LF"}, False)
+    got = conn.execute("SELECT street, uid FROM road_seg ORDER BY 1").fetchall()
+    assert [r[0] for r in got] == ["HIGHWAY 198", "LACEY BLVD", "OAK ST"] and len({r[1] for r in got}) == 3
+    assert conn.execute("SELECT reason, n FROM feature_dropped").fetchall() == [("duplicate", 1)]
 
 
 def test_government_roads_only_where_their_source_covers(tmp_path, conn, monkeypatch):

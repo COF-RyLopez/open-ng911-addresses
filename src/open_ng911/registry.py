@@ -90,7 +90,8 @@ class Source:
     # A layer entry in OpenAddresses' own schema, for an endpoint OpenAddresses doesn't list yet. It is used
     # in place of the registry's entry and is written so it can go upstream as is (sources/openaddresses.py).
     oa_entry: dict = field(default_factory=dict)
-    # Features to leave out, by the raw value of one field: {field = "AOTCLASS", values = ["98"]}
+    # Features to leave out, by the raw value of one field: {field = "AOTCLASS", values = ["98"]}. Roads a call can't
+    # be routed along, or addresses the agency itself marks as retired; both counted as excluded_by_registry
     exclude: dict = field(default_factory=dict)
     # NENA field (lower-cased) -> the Source's own field, in the conform language (fieldmap.py)
     nena: dict = field(default_factory=dict)
@@ -114,6 +115,9 @@ class Jurisdiction:
     # OpenAddresses layers whose sources are found in OpenAddresses' registry for the state at the pin, besides
     # the Sources listed here (openaddresses.discover): ["addresses"]
     discover: list = field(default_factory=list)
+    # The Packages the job builds, by GEOID, where only some of the state's counties have mapped Sources yet
+    # (California); empty: all of them
+    areas: list = field(default_factory=list)
 
     def authority_for(self, geoid):
         return next((a for a in self.authorities if a.covers_package(geoid)), None)
@@ -121,6 +125,13 @@ class Jurisdiction:
     def sources_for(self, layer):
         """The Source agencies of one OpenAddresses layer ('addresses', 'centerlines')."""
         return [s for s in self.sources if s.layer == layer]
+
+
+def covered_sql(sources, source_key, geoid):
+    """Whether a feature's Package is one its Source covers (`covers`), over a source key and a GEOID column."""
+    lit = lambda v: "'" + v.replace("'", "''") + "'"
+    return " OR ".join(f"({source_key} = {lit(s.key)}" + (")" if s.covers == "*" else
+                       f" AND {geoid} IN ({', '.join(map(lit, s.covers))}))") for s in sources) or "false"
 
 
 def jobs(registry_dir=REGISTRY_DIR):
@@ -143,7 +154,8 @@ def jurisdiction(j, registry_dir=REGISTRY_DIR):
         d = tomllib.load(f)
     r = Jurisdiction(job=d["job"], packages=d["packages"],
                      authorities=[Authority(**a) for a in d.get("authority", [])],
-                     sources=[Source(**s) for s in d.get("source", [])], discover=d.get("discover", []))
+                     sources=[Source(**s) for s in d.get("source", [])], discover=d.get("discover", []),
+                     areas=d.get("areas", []))
     validate(r, j)
     return r
 
@@ -157,6 +169,7 @@ def validate(r, j):
         assert a.opted_in or not a.domain, f"{a.key}: a domain is set only once the authority opts in (ADR 0003)"
     from . import fieldmap
     assert set(r.discover) <= {"addresses"}, f"{j.id}: discover is for OpenAddresses address sources only"
+    assert all(isinstance(g, str) and g.startswith(j.fips) for g in r.areas), f"{j.id}: areas are GEOIDs in {j.fips}"
     for s in r.sources:
         assert s.license_status in LICENSE_STATUSES, f"{s.key}: license_status {s.license_status!r}"
         assert s.layer in LAYERS, f"{s.key}: layer {s.layer!r} (one of {LAYERS})"
@@ -167,5 +180,6 @@ def validate(r, j):
         errors = fieldmap.check(s, NENA_LAYER[s.layer], j.country)
         assert not errors, "; ".join(errors)
         assert not s.exclude or set(s.exclude) == {"field", "values"}, f"{s.key}: exclude needs field and values"
+        assert not s.exclude or s.layer in OA_LAYERS, f"{s.key}: exclude is read for {OA_LAYERS} only"
         for path, status in s.sharing.items():
             assert status in SHARING_STATUSES, f"{s.key}: sharing.{path} = {status!r}"

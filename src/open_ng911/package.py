@@ -34,15 +34,19 @@ def package_key(job, geoid):
 
 
 def create_domains(c, job, jurisdiction):
-    """package_domain(geoid, domain, opted_in): the NGUID domain each Package is built under."""
-    rows = []
-    for geoid, in c.execute("SELECT geoid FROM package_area ORDER BY 1").fetchall():
-        a = jurisdiction.authority_for(geoid)
-        opted = bool(a and a.opted_in)
-        rows.append((geoid, a.domain if opted else ids.placeholder_domain(package_key(job, geoid)), opted,
-                     a.name if a else None))
-    c.execute("CREATE OR REPLACE TABLE package_domain (geoid VARCHAR, domain VARCHAR, opted_in BOOLEAN, authority VARCHAR)")
-    c.executemany("INSERT INTO package_domain VALUES (?, ?, ?, ?)", rows)
+    """package_domain(geoid, domain, opted_in, authority): the NGUID domain each Package is built under, from the
+    first authority in the registry that covers it."""
+    def pick(value, default):
+        whens = " ".join(
+            f"WHEN {'true' if a.covers == '*' else 'geoid IN (' + ', '.join(db.quote(g) for g in a.covers) + ')'} "
+            f"THEN {value(a)}" for a in jurisdiction.authorities)
+        return f"CASE {whens} ELSE {default} END" if whens else default
+    placeholder = f"'{job.id}-' || geoid || '.unclaimed.{ids.PLACEHOLDER_TLD}'"
+    c.execute(f"""CREATE OR REPLACE TABLE package_domain AS
+        SELECT geoid, {pick(lambda a: db.quote(a.domain) if a.opted_in else placeholder, placeholder)} AS domain,
+               {pick(lambda a: str(bool(a.opted_in)).lower(), 'false')} AS opted_in,
+               ({pick(lambda a: db.quote(a.name), 'NULL')})::VARCHAR AS authority
+        FROM package_area""")
 
 
 def write(c, job, jurisdiction, release, out_dir, national, spec=None, validation=None):

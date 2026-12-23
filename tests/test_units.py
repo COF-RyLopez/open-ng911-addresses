@@ -1,8 +1,9 @@
 import json
 
+import duckdb
 import pytest
 
-from open_ng911 import ids, matcher, overture_release, registry, street
+from open_ng911 import boundaries, export, ids, matcher, nena, overture_release, recipe, registry, street
 from open_ng911.sources.openaddresses import conform_sql
 
 
@@ -51,6 +52,28 @@ def test_registry_jobs():
             registry.jurisdiction(j)  # every enabled job has a valid jurisdiction registry
 
 
+def test_a_job_can_build_some_of_its_counties(conn, monkeypatch):
+    """California's registry names its counties: the build makes those Packages, and a recipe offers only them."""
+    job = registry.job("us-ca")
+    jur = registry.jurisdiction(job)
+    assert job.enabled and jur.areas and {g for s in jur.sources for g in s.covers} == set(jur.areas)
+
+    class Counties:
+        @staticmethod
+        def load_package_area(c, job, work_dir):
+            c.execute("CREATE OR REPLACE TABLE package_area AS SELECT unnest(['06019', '06037', '06107']) AS geoid")
+    monkeypatch.setattr(boundaries, "_source", lambda job: Counties)
+    boundaries.load_package_area(conn, job, jur, "")
+    assert conn.execute("SELECT geoid FROM package_area ORDER BY 1").fetchall() == [("06019",), ("06107",)]
+    assert recipe._areas(job, jur)["where"] == (
+        "STATE='06' AND GEOID IN ('06019', '06031', '06039', '06107')")
+    vt = registry.job("us-vt")
+    assert recipe._areas(vt, registry.jurisdiction(vt))["where"] == "STATE='50'"
+    jur.areas = ["50001"]
+    with pytest.raises(AssertionError, match="areas"):
+        registry.validate(jur, job)
+
+
 def test_registry_refuses_a_domain_without_opt_in(vt):
     job, jur = vt
     jur.authorities[0].domain = "example.gov"
@@ -61,7 +84,7 @@ def test_registry_refuses_a_domain_without_opt_in(vt):
 def test_conform_sql():
     assert conform_sql("A") == "nullif(trim(coalesce(p->>'A', '')), '')"
     assert "concat_ws" in conform_sql(["A", "B"])
-    assert conform_sql({"function": "regexp"}) == "NULL"
+    assert conform_sql({"function": "regexp"}) == "NULL::VARCHAR"
 
 
 def test_conform_functions(conn):
@@ -258,3 +281,22 @@ def test_tiger_falls_back_a_year_for_a_rejected_county(tmp_path, monkeypatch):
     monkeypatch.setattr(arcgis, "get", lambda url, **kw: b"<html>Rejected")
     with pytest.raises(SystemExit, match="16053"):
         centerlines._county_zip("16053", 2026, str(tmp_path / "none"))
+
+
+@pytest.mark.parametrize("raw, parts", [
+    ("93245-9487", ("93245", "9487")), (" 93245- 9735 ", ("93245", "9735")), ("93610-0000", ("93610", None)),
+    ("93610", ("93610", None)), ("C1A 7N8", ("C1A 7N8", None)), ("93245-94", ("93245-94", None)), (None, (None, None)),
+])
+def test_zip4_goes_to_its_own_field(conn, raw, parts):
+    nena.install(conn, "US")
+    assert conn.execute("SELECT nena_zip5(?), nena_zip4(?)", [raw, raw]).fetchall()[0] == parts
+
+
+def test_too_long_value_is_emptied_not_cut():
+    f = {"type": "TEXT", "length": 7}
+    c = duckdb.connect()
+    assert c.execute(f"SELECT {export.fitted('v', f)} FROM (VALUES ('93245'), ('93245-9487')) t(v)").fetchall() == [("93245",), (None,)]
+    assert export.fitted("NULL::VARCHAR", f) == "NULL::VARCHAR"
+    checks = export.problem_conditions([("Post_Code", "v", f)], must=["Post_Code"])
+    rows = c.execute(export.problems_sql(checks, "(VALUES ('93245'), ('93245-9487')) t(v)")).fetchall()
+    assert sorted(rows) == [("Post_Code", "missing_required", 1), ("Post_Code", "too_long_emptied", 1)], "a required field too"

@@ -98,6 +98,20 @@ def test_zones_merge_into_service_layers(vt_build):
     assert m["nena_coverage"]["FirePolygon"]["fields"]["dsplayname"]["status"] == "filled"
 
 
+def test_service_areas_only_where_their_source_covers(tmp_path, conn, monkeypatch):
+    real = registry.jurisdiction
+
+    def narrowed(j, d=registry.REGISTRY_DIR):
+        jur = real(j, d)
+        jur.sources_for("fire")[0].covers = ["50003"]
+        return jur
+
+    monkeypatch.setattr(registry, "jurisdiction", narrowed)
+    build.run("us-vt", str(tmp_path), loaders=fixture_loaders(tmp_path), release=RELEASE, c=conn)
+    got = dict(conn.execute("SELECT geoid, count(*) FROM fire_polygon GROUP BY 1").fetchall())
+    assert "50001" not in got and got["50003"]
+
+
 def test_provisioning_falls_back_to_the_package_area(vt_build):
     out, s = vt_build
     for geoid in ("50001", "50003"):

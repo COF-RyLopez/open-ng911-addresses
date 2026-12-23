@@ -66,6 +66,16 @@ data/output/release=<overture release>/<job>/
 
 Layer files are GeoParquet 2.0, rows in Hilbert order, so they can be published as they are.
 
+## Recipes: building a Package somewhere else
+
+`python -m open_ng911.recipe --job us-vt` writes `data/recipes/us-vt.json`: the endpoints, field maps and SQL this
+pipeline uses for Vermont, with no agency data in it (ADR 0012). The
+[ArcGIS Pro add-in](https://github.com/COF-RyLopez/ArcGISPro-GeoParquet-Addin) runs it for the county a user picks and
+fills NENA's File Geodatabase template from the agencies' own services. `python -m open_ng911.recipe_run
+data/recipes/us-vt.json --geoid 50001` does the same here and writes one GeoPackage per NENA layer. It gives the
+agencies' Records only: no Overture Gap-fill candidates and no GERS IDs. CI uploads each enabled job's recipe as the
+artifact `recipe-<job>`.
+
 ## Publishing: the Portolan catalog
 
 `python -m open_ng911.catalog` turns a release's Packages into a static STAC catalog that conforms to the
@@ -116,8 +126,9 @@ python -m open_ng911.export data/output/release=<r>/us-vt us-vt.gpkg
 
 `export.py` writes every Package of a job into a copy of NENA's own v3.0 GeoPackage template (vendored from
 NENA911/NG911GISDataModel, Apache-2.0): NENA's layer and field names, types and length checks. Polygons the build
-clipped at county seams are merged back into one feature. Values too long for a NENA field stop the export, and
-values outside a NENA domain are listed; nothing is cut or changed to fit (`us-vt.gpkg.report.json`). Agency_ID,
+clipped at county seams are merged back into one feature. A value too long for its NENA field is left
+empty, a value outside a NENA domain is kept, and both are counted in `us-vt.gpkg.report.json`; nothing is cut or
+changed to fit. Agency_ID,
 ServiceURI and AVcard_URI are left empty and listed as owed by the agency. Only Records go in, not Gap-fill
 candidates.
 
@@ -127,7 +138,8 @@ candidates.
    `job`, `packages` and `discover = ["addresses"]`, which takes the state's address Sources from OpenAddresses
    (the statewide source, else every county and city one) with their licence and ID field. First check that the
    OpenAddresses endpoint still answers: a dead one fails the job. Add the 911 authorities and the Sources' own
-   NENA field maps and checked licences as they are confirmed (see `registry/us/vt.toml`).
+   NENA field maps and checked licences as they are confirmed (see `registry/us/vt.toml`). A state with no statewide
+   source can start with some of its counties: `areas` lists the GEOIDs to build (see `registry/us/ca.toml`).
 2. Set `enabled = true` for the job in `registry/jobs.toml`. CI builds every enabled job in a matrix.
 
 ## What's next (Phase 1)
