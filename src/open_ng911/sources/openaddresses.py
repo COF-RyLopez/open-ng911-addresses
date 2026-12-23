@@ -342,11 +342,14 @@ def create_agency_addr(c, source, path, conform, has_id, no_geometry=0):
         SELECT '{source.key}' AS source_key, drop_reason AS reason, site_type, count(*) AS n
         FROM agency_raw WHERE drop_reason IS NOT NULL GROUP BY ALL""")
     if dupes:
+        # copies can differ in the fields that don't make the UID (a ZIP+4 on one only): the same one is kept every time
+        order = "source_id, " + ", ".join(f"{x} NULLS LAST" for x in
+                                          ["city", "postcode", "site_type", *fieldmap.column_names(layer, country)])
         c.execute(f"""INSERT INTO agency_dropped
             SELECT '{source.key}', 'duplicate', site_type, count(*) FROM (SELECT site_type FROM agency_addr
-                QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY source_id) > 1) GROUP BY ALL""")
+                QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY {order}) > 1) GROUP BY ALL""")
         c.execute("CREATE OR REPLACE TABLE agency_addr AS SELECT * FROM agency_addr "
-                  "QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY source_id) = 1")
+                  f"QUALIFY row_number() OVER (PARTITION BY address_uid ORDER BY {order}) = 1")
     if no_geometry:
         c.execute(f"INSERT INTO agency_dropped VALUES ('{source.key}', 'no_geometry', NULL, {int(no_geometry)})")
     # kept for the build summary's excluded-site-type view
