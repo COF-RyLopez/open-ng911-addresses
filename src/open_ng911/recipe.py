@@ -225,6 +225,11 @@ def compile(job_id, registry_dir=registry.REGISTRY_DIR):
         build.assemble_ssap(c, job, jur, UPDATED)
         boundaries.assign_a3(c)
         boundaries.create_layers(c, job, UPDATED)
+        # NENA fields the boundary tables don't have (AddCode in Canada): export.py leaves them empty when it finds them
+        # missing, and a recipe can't look
+        for layer in ("A2Polygon", "A3Polygon"):
+            for f in nena.layer_fields(layer, job.country):
+                c.execute(f"ALTER TABLE {TABLES[layer]} ADD COLUMN IF NOT EXISTS {f['name']} VARCHAR")
         roads.load(c, job, jur, WORK, {"gov_roads": centerlines.load_government, "tiger_roads": _tiger_roads})
         roads.assemble_rcl(c, job, UPDATED)
         layers.load_sources(c, job, jur, WORK)
